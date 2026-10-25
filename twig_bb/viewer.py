@@ -62,7 +62,6 @@ import numpy as np
 from omi_physics.character import CharacterCapabilities
 from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
-from OpenGLContext.audio import scene as audioscene
 from OpenGLContext.capture import SettleCapture
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.events import systemtime
@@ -99,6 +98,7 @@ from . import (
     feedback,
     fetcher,
     game,
+    hitboxes,
     jumppads,
     liquids,
     maploader,
@@ -515,13 +515,31 @@ def current_mode(definition: Any) -> Any:
 
 
 def context_definition(fullscreen: bool = True) -> ContextDefinition:
-    """A context definition carrying this viewer's declared navigation.
+    """A context definition carrying this viewer's declared navigation and physics.
 
     Full-screen by default, because that is how the game is played; the
     settings screen offers the same field, so a player who wants a window can
     have one without restarting.
     """
-    return ContextDefinition(navigation=navigation(), fullscreen=fullscreen)
+    return ContextDefinition(navigation=navigation(), fullscreen=fullscreen,
+                             physics=collision.definition())
+
+
+def seat_player(physics: Any, eye: tuple[float, ...], yaw: float,
+                gravity: float) -> PhysicsViewPlatform:
+    """The player's navigator: a character of ``physics`` looking from ``eye``.
+
+    The character is stepped by ``OnIdle`` between the movement keys and the
+    rules, with the game's own clock; the physics' frame would step it before
+    the keys of that frame were read.  Shots meet it as the player's body.
+    """
+    character = physics.add_character(capabilities=character_capabilities(),
+                                      gravity=gravity)
+    character.framed = False
+    hitboxes.Hitboxes.of(physics).adopt(game.PLAYER_ID, character)
+    navigator = PhysicsViewPlatform.over(character, yaw=yaw)
+    navigator.bind_eye(eye)
+    return navigator
 
 
 def character_capabilities() -> CharacterCapabilities:
@@ -1173,6 +1191,10 @@ class TwigContext(Context):
         self.projectileGroup = bundle.projectileGroup
         self.projectileBodies = bundle.projectileBodies
         self.minds = bundle.minds
+        previous = getattr(self, 'rules', None)
+        if previous is not None and previous.walking is not None:
+            # The bodies of the match this one replaces would go on blocking.
+            previous.walking.clear()
         self.rules = bundle.rules
         self.deathCamera = bundle.deathCamera
         self._bindPresenter()
@@ -1190,7 +1212,7 @@ class TwigContext(Context):
         self._presenter = feedback.Presenter(
             self.arena, hud=getattr(self, 'hud', None),
             sounds=combatsound.CombatSound(self.arena, weapons=self.weapons,
-                                           engine=self._audioEngine),
+                                           audio=lambda: self.audio),
             effects=self.effects)
 
     def _startGame(self) -> None:               # pragma: no cover - GL
@@ -1294,7 +1316,7 @@ class TwigContext(Context):
 
         Before walking has begun there is no navigator and so no camera to aim
         from: the answer is the scene origin, looking straight ahead.  Nothing
-        fires then -- a shot needs the physics world the navigator holds -- and
+        fires then -- a shot needs the physics the navigator walks in -- and
         the only other reader is the damage indicator, which has no fight to
         point at yet either.
         """
@@ -1311,7 +1333,7 @@ class TwigContext(Context):
         would miss what the crosshair was on -- which reads as the game
         cheating rather than as realism.
         """
-        world = self.physicsWorld()
+        physics = self.walkingPhysics()
         weapon = self.weapons.by_key(self.player.selected)
         me = self.arena.combatant(game.PLAYER_ID)
         if me is not None and not me.alive:
@@ -1322,7 +1344,7 @@ class TwigContext(Context):
             self.rules.ask_to_respawn(game.PLAYER_ID)
             self.marks.asked_to_respawn(game.PLAYER_ID)
             return
-        if world is None or weapon is None or me is None:
+        if physics is None or weapon is None or me is None:
             return
         origin, direction = self._aim()
         # What it landed on is not read here: the shot emits events, and the
@@ -1330,7 +1352,7 @@ class TwigContext(Context):
         # a bot's alike.  `shoot` rather than `combat.fire`, because whether
         # this weapon traces or throws is the weapon's business and not this
         # method's.
-        game.shoot(world, self.arena, game.PLAYER_ID, weapon,
+        game.shoot(physics, self.arena, game.PLAYER_ID, weapon,
                    origin=origin, direction=direction,
                    spread=weapon.spread_at(
                        self.player.spread_fraction(hudclock())),
@@ -1373,15 +1395,6 @@ class TwigContext(Context):
                              now=hudclock(),
                              platform=self.getViewPlatform())
 
-    def _audioEngine(self) -> Any:              # pragma: no cover - GL
-        """This window's audio engine, opened on the first sound it makes.
-
-        Asked for lazily rather than held, because asking is what opens a
-        device and starts an audio thread: a capture run and a map walked
-        through in silence should pay for neither.
-        """
-        return audioscene.engine_for(self)
-
     def _sampleWeapons(self) -> None:           # pragma: no cover - GL
         """Read the weapon commands out of this frame's input."""
         state = self.getInputState()
@@ -1416,25 +1429,22 @@ class TwigContext(Context):
             platform.setFrustum(fieldOfView=wanted)
             self.triggerRedraw(1)
 
-    def physicsWorld(self) -> Any:
-        """The physics world once walking has begun, else None.
+    def walkingPhysics(self) -> Any:
+        """The physics service once walking has begun, else None.
 
         Through the navigator's **character**, which is what actually holds
-        it: a view platform owns a capsule and the capsule owns the world.
-        Asking the platform directly answers None, and nothing complains —
-        every caller reads None as "walking has not started yet", so the bots
-        never think, no shot is ever traced and the developer overlay quietly
-        drops its Physics section.
+        it: a view platform drives a capsule and the capsule belongs to a
+        physics.  Asking the platform directly answers None, and nothing
+        complains: every caller reads None as "walking has not started yet",
+        so the bots never think, no shot is ever traced and the developer
+        overlay quietly drops its Physics section.
 
-        A method rather than an attribute because the world is replaced
-        whenever a map is, and a provider holding the first would report on it
-        for ever.
+        A method rather than an attribute because the answer is the physics
+        the current map was added to, and a provider holding the first would
+        report on it for ever.
         """
-        nav = self._nav
-        if nav is None:
-            return None
-        character = getattr(nav, 'character', None)
-        return getattr(character, 'world', None)
+        managed = getattr(self._nav, 'managed', None)
+        return getattr(managed, 'physics', None)
 
     def bindScreenKeys(self, context: Any = None) -> None:
         """Bind the function keys that open a screen or take a shot.
@@ -1507,14 +1517,14 @@ class TwigContext(Context):
         which is what keeps the arena free of the camera: everything else in
         it moves because a command said so.
         """
-        world = self.physicsWorld()
-        if world is None:
+        physics = self.walkingPhysics()
+        if physics is None:
             return
         nav = self._nav
         if nav is not None:
             self.rules.publish(game.PLAYER_ID, nav.camera_position())
         tick = self.rules.advance(
-            world, dt, self.weapons.by_key(self.player.selected),
+            physics, dt, self.weapons.by_key(self.player.selected),
             surfaces=self._collision)
         # The second reader of the stream: what the match did, as marks on a
         # session recording.  See :mod:`twig_bb.telemetry`.
@@ -1609,7 +1619,7 @@ class TwigContext(Context):
         """Whoever is under the crosshair, looked up again only now and then.
 
         :meth:`_targetName` is the *answer* and is unchanged; this is how often
-        it is asked.  It is a ray cast with the combatants staged into the world
+        it is asked.  It is a ray cast against the combatants' bodies
         around it, which is the same work a shot does -- and it was being done
         on every frame to keep a name under a reticule.  A tenth of a second is
         far below what a player can read a name in, and the name still comes
@@ -1629,13 +1639,13 @@ class TwigContext(Context):
         name at all, and it is a wall that answers nobody rather than this
         having a rule of its own about cover.
         """
-        world = self.physicsWorld()
+        physics = self.walkingPhysics()
         me = self.arena.combatant(game.PLAYER_ID)
-        if world is None or me is None or not me.alive:
+        if physics is None or me is None or not me.alive:
             return ''
         origin, direction = self._aim()
         found = self.arena.combatant(
-            combat.who_is_at(world, self.arena, game.PLAYER_ID,
+            combat.who_is_at(physics, self.arena, game.PLAYER_ID,
                              origin, direction))
         return '' if found is None else str(found.name)
 
@@ -1746,7 +1756,7 @@ class TwigContext(Context):
         return True
 
     def _start_physics(self) -> bool:           # pragma: no cover - GL
-        built = collision.from_map(self.loaded)
+        built = collision.from_map(self.loaded, self.physics)
         if built is None:
             sys.stdout.write('no solid geometry to walk on; staying in free-fly\n')
             return False
@@ -1756,10 +1766,9 @@ class TwigContext(Context):
         self._collision = built
         eye, yaw = choose_spawn(self.loaded, self.config.spawn)
         gravity = self.loaded.gravity * SCENE_SCALE
-        self._nav = PhysicsViewPlatform(built.world, character_capabilities(),
-                                        yaw=yaw, gravity=gravity)
-        self._nav.bind_eye(tuple(eye))
-        self._pushes = jumppads.PushSystem(self.loaded.push_volumes(gravity))
+        self._nav = seat_player(self.physics, tuple(eye), yaw, gravity)
+        self._pushes = jumppads.PushSystem(self.loaded.push_volumes(gravity),
+                                           physics=self.physics)
         self._liquids = self.loaded.liquid_volumes()
         # What only a loaded map can give the rules.  Slime and lava stop
         # being scenery here -- the volumes are the same ones the swimming

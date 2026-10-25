@@ -216,7 +216,7 @@ def place_bots(match: arenamod.Arena, seed: Optional[int] = None,
             for index, one in enumerate(match.bots())}
 
 
-def step_bots(world: Any, match: arenamod.Arena,
+def step_bots(physics: Any, match: arenamod.Arena,
               minds: dict[str, botsmod.Bot], dt: float,
               weapon: Any, seed: Optional[int] = None,
               surfaces: Optional[Any] = None,
@@ -250,12 +250,12 @@ def step_bots(world: Any, match: arenamod.Arena,
         one = match.combatant(id)
         if one is None or not one.alive:
             continue
-        command = mind.think(world, match, dt, seen=seen, rooms=rooms)
-        _apply(world, match, one, command, weapon, dt, seed, surfaces,
+        command = mind.think(physics, match, dt, seen=seen, rooms=rooms)
+        _apply(physics, match, one, command, weapon, dt, seed, surfaces,
                flight, walking)
 
 
-def _apply(world: Any, match: arenamod.Arena, one: Any, command: Any,
+def _apply(physics: Any, match: arenamod.Arena, one: Any, command: Any,
            weapon: Any, dt: float, seed: Optional[int],
            surfaces: Optional[Any] = None,
            flight: Optional[Any] = None,
@@ -283,7 +283,7 @@ def _apply(world: Any, match: arenamod.Arena, one: Any, command: Any,
         if chosen is None or not one.player.spend(chosen):
             return
         one.firing = SHOT_SHOWN
-        shoot(world, match, one.id, chosen,
+        shoot(physics, match, one.id, chosen,
               origin=one.position + EYE_OFFSET,
               direction=command.aim, spread=float(chosen.restSpread),
               seed=seed, surfaces=surfaces, flight=flight)
@@ -302,7 +302,7 @@ def _wanted(match: arenamod.Arena, command: Any, weapon: Any) -> Any:
     return match.weapons.by_key(command.weapon) or weapon
 
 
-def shoot(world: Any, match: arenamod.Arena, shooter: str, weapon: Any,
+def shoot(physics: Any, match: arenamod.Arena, shooter: str, weapon: Any,
           origin: Any, direction: Any, spread: float = 0.0,
           seed: Optional[int] = None,
           surfaces: Optional[Any] = None,
@@ -320,7 +320,7 @@ def shoot(world: Any, match: arenamod.Arena, shooter: str, weapon: Any,
     """
     thrown = str(weapon.projectile)
     if not thrown:
-        combat.fire(world, match, shooter, weapon, origin=origin,
+        combat.fire(physics, match, shooter, weapon, origin=origin,
                     direction=direction, spread=spread, seed=seed,
                     surfaces=surfaces)
         return
@@ -337,7 +337,7 @@ def shoot(world: Any, match: arenamod.Arena, shooter: str, weapon: Any,
     flight.launch(kind, origin=origin, direction=direction, owner=shooter)
 
 
-def step_projectiles(world: Any, match: arenamod.Arena, flight: Any,
+def step_projectiles(physics: Any, match: arenamod.Arena, flight: Any,
                      dt: float) -> list[Any]:
     """Fly everything in the air one tick, and let what lands go off.
 
@@ -347,9 +347,9 @@ def step_projectiles(world: Any, match: arenamod.Arena, flight: Any,
     """
     if flight is None:
         return []
-    gone = flight.step(world, match, dt)
+    gone = flight.step(physics, match, dt)
     if gone:
-        blast.answer(world, match, flight.table, gone)
+        blast.answer(physics, match, flight.table, gone)
     return gone
 
 

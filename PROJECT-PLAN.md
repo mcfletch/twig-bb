@@ -884,6 +884,7 @@ by any test:
   could not take them out again — a world that grew for the length of the
   match, with every ray cast walking every dead body in it. It is a reused pool
   now, and 200 shots leave one body where they used to leave 200.
+  (A body for each combatant in the physics replaces the pool, 2026-10-25.)
 - **`Arena.respawn` handed out a new `PlayerState`.** Everything that reads a
   player's state holds that object — the HUD, the input path — so from the
   player's first death the HUD showed a corpse's nought health for the rest of
@@ -943,6 +944,22 @@ direction).
 
 What follows is the plan as it was written, kept because it is the argument for
 the ordering and the ordering is the part that was load-bearing.
+
+**Physics and audio on the engine's services (2026-10-25).** The map, the
+walkers and the push volumes are bodies of the context's one `Physics`
+(`context.physics`, `inline`, no scenery colliders, no worker thread), where
+there were three worlds: the map's, a pool of staged capsules and the jump pads'.
+`twig_bb.hitboxes` keeps a body for each combatant, the walker's `Character`
+body or a capsule placed from the arena, so `combat.stage` and `unstage` and the
+capsule pool are gone; a shot, a sight line and a rocket's sweep go through
+`physics.raycast` and `physics.line_of_sight`, and a push volume through
+`physics.overlap(..., triggers=True)`. The walkers and the player are stepped by
+`OnIdle` and the rules (`Character.framed = False`) so the order input,
+navigation, push volumes, rules, and the game's clock, are as they were. Sounds
+are `context.audio.play(clip, at=, emitter=)` and the submerge is
+`context.audio.muffle`. A walker's body is now an obstacle to every other
+walker, which the `CharacterController` of a bare world was not. Tests that built
+a `PhysicsWorld` build `collision.standalone()`, a `Physics` with no context.
 
 **Hitscan, damage and scoring play (2026-07-28).** `twig_bb.combat` is what a
 shot *does*: a trace per pellet, scattered over the spherical cap of the

@@ -11,34 +11,10 @@ import numpy as np
 import pytest
 
 from omi_audio import model as audiomodel
+from OpenGLContext.audio.manager import Audio
+from OpenGLContext.testing.audio import RecordingAudio
 
 from twig_bb import arena, combatsound, game, weapons
-
-
-class FakeEngine:
-    """An engine that remembers what it was asked to play."""
-
-    def __init__(self, resolves=True):
-        self.played = []
-        self.listened = None
-        self.resolves = resolves
-
-    def clip(self, source):
-        return source if self.resolves else None
-
-    def listen(self, platform):
-        self.listened = platform
-        return platform
-
-    def play(self, source, emitter=None, position=None, forward=(0, 0, -1),  # noqa: ARG002 a stand-in for `play`, keeping its signature
-             gain=1.0, priority=0.0, loop=False, rate=1.0):  # noqa: ARG002 a stand-in for `play`, keeping its signature
-        if not self.resolves:
-            return None
-        self.played.append({
-            'source': source, 'emitter': emitter, 'position': position,
-            'gain': gain, 'priority': priority, 'loop': loop,
-        })
-        return object()
 
 
 @pytest.fixture
@@ -47,8 +23,9 @@ def table():
 
 
 @pytest.fixture
-def engine():
-    return FakeEngine()
+def audio():
+    """Audio that plays nothing and keeps what it was asked to play."""
+    return RecordingAudio()
 
 
 @pytest.fixture
@@ -61,9 +38,9 @@ def match():
 
 
 @pytest.fixture
-def sounds(table, engine, match):
+def sounds(table, audio, match):
     """As the game builds it: with the weapon table, which names the voices."""
-    return combatsound.CombatSound(match, table=table, engine=lambda: engine,
+    return combatsound.CombatSound(match, table=table, audio=lambda: audio,
                                    weapons=weapons.default_table())
 
 
@@ -109,121 +86,120 @@ class TestTheTable:
 
 class TestTheBank:
 
-    def test_a_sound_is_made_once_and_then_kept(self, table, engine):
+    def test_a_sound_is_made_once_and_then_kept(self, table):
         bank = combatsound.SoundBank(table)
-        first = bank.clip(engine, combatsound.FIRE)
+        first = bank.clip(combatsound.FIRE)
         assert first is not None
-        assert bank.clip(engine, combatsound.FIRE) is first
+        assert bank.clip(combatsound.FIRE) is first
 
-    def test_an_unknown_sound_is_silence_rather_than_a_crash(self, table, engine):
+    def test_an_unknown_sound_is_silence_rather_than_a_crash(self, table):
         """A game must not die because content is absent."""
-        assert combatsound.SoundBank(table).clip(engine, 'nothing') is None
+        assert combatsound.SoundBank(table).clip('nothing') is None
 
-    def test_a_named_file_that_is_not_there_is_silence(self, table, engine, tmp_path):
+    def test_a_named_file_that_is_not_there_is_silence(self, table, tmp_path):
         """The same rule the texture resolver follows."""
         table.voices[0].file = 'weapons/not-here.wav'
         bank = combatsound.SoundBank(table, assets=str(tmp_path))
-        assert bank.clip(engine, str(table.voices[0].key)) is None
+        assert bank.clip(str(table.voices[0].key)) is None
 
-    def test_a_missing_sound_is_looked_for_once(self, table, engine, tmp_path):
+    def test_a_missing_sound_is_looked_for_once(self, table, tmp_path):
         table.voices[0].file = 'weapons/not-here.wav'
         bank = combatsound.SoundBank(table, assets=str(tmp_path))
         key = str(table.voices[0].key)
-        bank.clip(engine, key)
+        bank.clip(key)
         assert key in bank.resolved
 
 
 class TestWhatIsHeardAndFromWhere:
 
-    def test_the_players_own_weapon_is_not_positional(self, sounds, engine, match):
+    def test_the_players_own_weapon_is_not_positional(self, sounds, audio, match):
         """It is in their hands; panning it would put their own gun beside them."""
         match.fired(game.PLAYER_ID, 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         sounds.show(match.drain())
-        assert engine.played[0]['emitter'].type == audiomodel.GLOBAL
+        assert audio.plays[0].emitter.type == audiomodel.GLOBAL
 
     def test_somebody_elses_weapon_is_placed_where_they_fired_from(self, sounds,
-                                                                   engine, match):
+                                                                   audio, match):
         """One of the few sounds a player genuinely locates an opponent by."""
         match.fired('bot1', 'rifle', origin=(9, 1, 0), direction=(-1, 0, 0))
         sounds.show(match.drain())
-        assert engine.played[0]['emitter'].type == audiomodel.POSITIONAL
-        assert tuple(engine.played[0]['position']) == (9.0, 1.0, 0.0)
+        assert audio.plays[0].emitter.type == audiomodel.POSITIONAL
+        assert tuple(audio.plays[0].at) == (9.0, 1.0, 0.0)
 
-    def test_an_impact_on_a_wall_is_placed_where_it_landed(self, sounds, engine,
+    def test_an_impact_on_a_wall_is_placed_where_it_landed(self, sounds, audio,
                                                            match):
         match.impact(point=(4, 1, 2), normal=(0, 1, 0), surface='stone')
         sounds.show(match.drain())
-        assert tuple(engine.played[0]['position']) == (4.0, 1.0, 2.0)
+        assert tuple(audio.plays[0].at) == (4.0, 1.0, 2.0)
 
     def test_a_hit_on_a_person_sounds_different_from_one_on_a_wall(self, sounds,
-                                                                    engine, match):
+                                                                    audio, match):
         match.impact(point=(1, 0, 0), normal=(0, 1, 0), surface='stone')
         match.impact(point=(2, 0, 0), normal=(0, 1, 0), target='bot1')
         sounds.show(match.drain())
-        assert engine.played[0]['source'] is not engine.played[1]['source']
+        assert audio.plays[0].source is not audio.plays[1].source
 
-    def test_a_death_is_heard_where_it_happened(self, sounds, engine, match):
+    def test_a_death_is_heard_where_it_happened(self, sounds, audio, match):
         match.combatant('bot1').position = np.array([7.0, 0.0, 0.0])
         match.damage('bot1', 500, by=game.PLAYER_ID)
         sounds.show(match.drain())
-        placed = [one for one in engine.played if one['position'] is not None]
-        assert placed and tuple(placed[-1]['position'])[0] == 7.0
+        placed = [one for one in audio.plays if one.at is not None]
+        assert placed and tuple(placed[-1].at)[0] == 7.0
 
-    def test_nothing_loops(self, sounds, engine, match):
+    def test_nothing_loops(self, sounds, audio, match):
         """A one-shot that looped would be a gunshot that never stopped."""
         match.fired('bot1', 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         match.impact(point=(1, 0, 0), normal=(0, 1, 0))
         sounds.show(match.drain())
-        assert engine.played and not any(one['loop'] for one in engine.played)
+        assert audio.plays and not any(one.loop for one in audio.plays)
 
-    def test_a_shotgun_blast_is_one_report_not_eight(self, sounds, engine, match):
+    def test_a_shotgun_blast_is_one_report_not_eight(self, sounds, audio, match):
         """Eight pellets are eight impacts and one trigger pull."""
         match.fired(game.PLAYER_ID, 'shotgun', origin=(0, 0, 0),
                     direction=(1, 0, 0))
         for index in range(8):
             match.impact(point=(index, 0, 0), normal=(0, 1, 0), surface='stone')
         sounds.show(match.drain())
-        fired = [one for one in engine.played
-                 if one['emitter'].type == audiomodel.GLOBAL]
+        fired = [one for one in audio.plays
+                 if one.emitter.type == audiomodel.GLOBAL]
         assert len(fired) == 1
 
 
 class TestNotHavingSound:
 
-    def test_no_engine_is_silence_rather_than_a_crash(self, table, match):
-        sounds = combatsound.CombatSound(match, table=table, engine=lambda: None)
+    def test_no_audio_is_silence_rather_than_a_crash(self, table, match):
+        sounds = combatsound.CombatSound(match, table=table, audio=lambda: None)
         match.fired('bot1', 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         assert sounds.show(match.drain()) == 0
 
     def test_no_events_opens_no_device(self, table, match):
-        """Silence costs nothing: the engine is not even asked for."""
+        """Silence costs nothing: the audio is not even asked for."""
         asked = []
         sounds = combatsound.CombatSound(
-            match, table=table, engine=lambda: asked.append(1))
+            match, table=table, audio=lambda: asked.append(1))
         assert sounds.show([]) == 0
         assert not asked
 
     def test_a_sound_that_will_not_resolve_is_a_silent_shot(self, table, match):
-        engine = FakeEngine(resolves=False)
-        sounds = combatsound.CombatSound(match, table=table,
-                                         engine=lambda: engine)
+        deaf = Audio(engine_factory=lambda: None)
+        sounds = combatsound.CombatSound(match, table=table, audio=lambda: deaf)
         match.fired('bot1', 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         assert sounds.show(match.drain()) == 0
 
 
 class TestTheListener:
 
-    def test_the_camera_is_the_ear(self, sounds, engine, match):
-        """Placement is meaningless until the engine knows where the head is."""
+    def test_the_camera_is_the_ear(self, sounds, audio, match):
+        """Placement is meaningless until the audio knows where the head is."""
         platform = object()
         match.fired('bot1', 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         sounds.show(match.drain(), platform=platform)
-        assert engine.listened is platform
+        assert audio.listener is platform
 
-    def test_with_no_platform_the_sound_still_plays(self, sounds, engine, match):
+    def test_with_no_platform_the_sound_still_plays(self, sounds, audio, match):
         match.fired('bot1', 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         assert sounds.show(match.drain()) == 1
-        assert engine.listened is None
+        assert audio.listener is None
 
 
 class TestABurst:
@@ -233,17 +209,17 @@ class TestABurst:
         match.detonated(point=(3, 1, 0), kind='rocket', by='bot1')
         assert sounds.show(match.drain()) == 1
 
-    def test_it_is_placed_where_it_went_off(self, sounds, engine, match):
+    def test_it_is_placed_where_it_went_off(self, sounds, audio, match):
         match.detonated(point=(3, 1, 0), kind='rocket', by='bot1')
         sounds.show(match.drain())
-        assert tuple(engine.played[0]['position']) == (3.0, 1.0, 0.0)
+        assert tuple(audio.plays[0].at) == (3.0, 1.0, 0.0)
 
-    def test_it_is_positional_even_when_it_is_your_own(self, sounds, engine,
+    def test_it_is_positional_even_when_it_is_your_own(self, sounds, audio,
                                                        match):
         """Unlike your weapon: a burst happens *somewhere*, and that is the point."""
         match.detonated(point=(3, 1, 0), kind='rocket', by=game.PLAYER_ID)
         sounds.show(match.drain())
-        assert engine.played[0]['emitter'].type == audiomodel.POSITIONAL
+        assert audio.plays[0].emitter.type == audiomodel.POSITIONAL
 
     def test_it_is_louder_than_a_gunshot(self, table):
         assert table.by_key(combatsound.EXPLOSION).gain \
@@ -355,23 +331,23 @@ class TestTheWeightOfTheBigWeapons:
     than the small arms firing beside them.
     """
 
-    def clip(self, table, engine, key):
-        return combatsound.SoundBank(table).clip(engine, key)
+    def clip(self, table, key):
+        return combatsound.SoundBank(table).clip(key)
 
-    def test_the_launcher_rumbles_where_a_report_cracks(self, table, engine):
+    def test_the_launcher_rumbles_where_a_report_cracks(self, table):
         """Against the table's generic report, which is still noise and a decay.
 
         Every weapon in the loadout names a voice of its own now and all of
         them are low, so the thing to hold this against is the sound a weapon
         that has named nothing gets.
         """
-        assert centroid(self.clip(table, engine, 'fire-rocket')) \
-            < centroid(self.clip(table, engine, combatsound.FIRE)) * 0.25
+        assert centroid(self.clip(table, 'fire-rocket')) \
+            < centroid(self.clip(table, combatsound.FIRE)) * 0.25
 
-    def test_a_burst_is_deeper_than_any_weapon_firing(self, table, engine):
+    def test_a_burst_is_deeper_than_any_weapon_firing(self, table):
         """It is the loudest thing in the game; it must not be the shrillest."""
-        burst = centroid(self.clip(table, engine, combatsound.EXPLOSION))
-        assert burst < min(centroid(self.clip(table, engine, str(weapon.fireSound)))
+        burst = centroid(self.clip(table, combatsound.EXPLOSION))
+        assert burst < min(centroid(self.clip(table, str(weapon.fireSound)))
                            for weapon in weapons.default_table().weapons)
 
     def test_a_burst_rings_on_longer_than_a_shot(self, table):
@@ -380,13 +356,13 @@ class TestTheWeightOfTheBigWeapons:
             float(table.by_key(str(weapon.fireSound)).duration)
             for weapon in weapons.default_table().weapons)
 
-    def test_a_grenade_and_a_rocket_go_off_as_one_sound(self, sounds, engine,
+    def test_a_grenade_and_a_rocket_go_off_as_one_sound(self, sounds, audio,
                                                          match):
         """One burst, whatever threw it: the bang is the burst's, not the gun's."""
         match.detonated(point=(3, 1, 0), kind='rocket', by='bot1')
         match.detonated(point=(3, 1, 0), kind='grenade', by='bot1')
         sounds.show(match.drain())
-        assert engine.played[0]['source'] is engine.played[1]['source']
+        assert audio.plays[0].source is audio.plays[1].source
 
 
 class TestPickingSomethingUp:
@@ -398,19 +374,19 @@ class TestPickingSomethingUp:
     low, so a pickup cuts through a firefight without having to be loud.
     """
 
-    def taken(self, sounds, engine, match, where=(4.0, 1.0, 2.0)):
+    def taken(self, sounds, audio, match, where=(4.0, 1.0, 2.0)):
         match.picked_up(game.PLAYER_ID, key='armour', title='ARMOUR',
                         point=where)
         sounds.show(match.drain())
-        return engine.played[-1]
+        return audio.plays[-1]
 
-    def test_it_is_heard(self, sounds, engine, match):
-        assert self.taken(sounds, engine, match)['source'] is not None
+    def test_it_is_heard(self, sounds, audio, match):
+        assert self.taken(sounds, audio, match).source is not None
 
-    def test_it_comes_from_the_thing_that_was_taken(self, sounds, engine,
+    def test_it_comes_from_the_thing_that_was_taken(self, sounds, audio,
                                                      match):
         """Somebody else taking the armour is worth knowing, and worth placing."""
-        assert tuple(self.taken(sounds, engine, match)['position']) \
+        assert tuple(self.taken(sounds, audio, match).at) \
             == (4.0, 1.0, 2.0)
 
     def test_one_with_nowhere_to_be_still_sounds(self, sounds, match):
@@ -418,20 +394,20 @@ class TestPickingSomethingUp:
         match.picked_up(game.PLAYER_ID, key='armour', title='ARMOUR')
         assert sounds.show(match.drain()) == 1
 
-    def test_it_is_a_pop_rather_than_a_thump(self, sounds, engine):
+    def test_it_is_a_pop_rather_than_a_thump(self, sounds):
         """Bright, where every weapon in the game is low."""
-        clip = sounds.bank.clip(engine, combatsound.PICKUP)
+        clip = sounds.bank.clip(combatsound.PICKUP)
         assert centroid(clip) > 1000.0
         assert clip.duration < 0.25
 
-    def test_it_rises_the_way_a_bubble_does(self, sounds, engine):
+    def test_it_rises_the_way_a_bubble_does(self, sounds):
         """What tells a pop from a click: the pitch goes *up* as it goes.
 
         A bubble collapsing gets smaller as it closes, and a cavity that is
         getting smaller rings higher — which is why a rising chirp reads as a
         bubble and a falling one reads as a drop of water.
         """
-        clip = sounds.bank.clip(engine, combatsound.PICKUP)
+        clip = sounds.bank.clip(combatsound.PICKUP)
         half = clip.frames // 2
         freqs = np.fft.rfftfreq(half, 1.0 / clip.sample_rate)
         first = np.abs(np.fft.rfft(clip.samples[:half]))
@@ -454,14 +430,14 @@ class TestWhatTheSmallArmsSoundLike:
     it true.
     """
 
-    def clip(self, table, engine, key):
-        return combatsound.SoundBank(table).clip(engine, key)
+    def clip(self, table, key):
+        return combatsound.SoundBank(table).clip(key)
 
-    def fire(self, table, engine, key):
+    def fire(self, table, key):
         weapon = weapons.default_table().by_key(key)
-        return self.clip(table, engine, str(weapon.fireSound))
+        return self.clip(table, str(weapon.fireSound))
 
-    def test_no_weapon_in_the_loadout_is_a_hiss(self, table, engine):
+    def test_no_weapon_in_the_loadout_is_a_hiss(self, table):
         """Every one of them has weight; not one is the bare noise it started as.
 
         The whole table rather than the three, because a weapon left on the
@@ -477,15 +453,15 @@ class TestWhatTheSmallArmsSoundLike:
         for weapon in weapons.default_table().weapons:
             if str(weapon.key) == 'rifle':
                 continue
-            assert power_below(self.fire(table, engine, str(weapon.key)),
+            assert power_below(self.fire(table, str(weapon.key)),
                                400.0) > 0.1, weapon.key
 
-    def test_the_shotgun_is_the_lowest_of_the_three(self, table, engine):
-        low = centroid(self.fire(table, engine, 'shotgun'))
-        assert low < centroid(self.fire(table, engine, 'pistol'))
-        assert low < centroid(self.fire(table, engine, 'rifle'))
+    def test_the_shotgun_is_the_lowest_of_the_three(self, table):
+        low = centroid(self.fire(table, 'shotgun'))
+        assert low < centroid(self.fire(table, 'pistol'))
+        assert low < centroid(self.fire(table, 'rifle'))
 
-    def test_the_shotgun_barely_holds_together(self, table, engine):
+    def test_the_shotgun_barely_holds_together(self, table):
         """An explosion with no pitch in it, which is what a roar is.
 
         Held against the burst, which is the same bottom of the range done the
@@ -497,12 +473,12 @@ class TestWhatTheSmallArmsSoundLike:
         *How* rattly is not a number, and the last word on it is listening;
         what a test can hold is that it has not quietly become a boom.
         """
-        assert at_its_pitch(table, self.fire(table, engine, 'shotgun'),
+        assert at_its_pitch(table, self.fire(table, 'shotgun'),
                             'fire-shotgun') < 0.5
-        assert at_its_pitch(table, self.clip(table, engine, combatsound.EXPLOSION),
+        assert at_its_pitch(table, self.clip(table, combatsound.EXPLOSION),
                             combatsound.EXPLOSION) > 0.8
 
-    def test_the_rifle_is_the_sharpest_and_highest_of_them(self, table, engine):
+    def test_the_rifle_is_the_sharpest_and_highest_of_them(self, table):
         """A crack, and the one weapon in the game that is meant to be one.
 
         Everything else here is a body: the round is what a rifle is *about*,
@@ -510,11 +486,11 @@ class TestWhatTheSmallArmsSoundLike:
         that rather than the charge behind it.  Pitched low it does not read as
         powerful, it reads as a drum.
         """
-        rifle = centroid(self.fire(table, engine, 'rifle'))
+        rifle = centroid(self.fire(table, 'rifle'))
         for other in ('pistol', 'shotgun', 'grenade', 'rocket'):
-            assert rifle > centroid(self.fire(table, engine, other)) * 2.0, other
+            assert rifle > centroid(self.fire(table, other)) * 2.0, other
 
-    def test_what_it_has_instead_of_weight_is_a_room(self, table, engine):
+    def test_what_it_has_instead_of_weight_is_a_room(self, table):
         """It goes on long after it has stopped, which is what makes it big.
 
         The crack itself is over in fifty milliseconds — that is what "sharp"
@@ -522,10 +498,10 @@ class TestWhatTheSmallArmsSoundLike:
         afterwards, off the walls.  The generic report is the control: the same
         sharpness with nowhere to be, and by a third of a second it is gone.
         """
-        assert level_at(self.fire(table, engine, 'rifle'), 0.3) > -40.0
-        assert level_at(self.clip(table, engine, combatsound.FIRE), 0.3) < -60.0
+        assert level_at(self.fire(table, 'rifle'), 0.3) > -40.0
+        assert level_at(self.clip(table, combatsound.FIRE), 0.3) < -60.0
 
-    def test_the_room_is_a_wash_and_not_a_clap(self, table, engine):
+    def test_the_room_is_a_wash_and_not_a_clap(self, table):
         """The fault this replaced, and the reason it is asserted backwards.
 
         Three discrete returns are heard as *repeats* — a clap, and then
@@ -534,27 +510,27 @@ class TestWhatTheSmallArmsSoundLike:
         gives back is one sound going on, so the level must only ever fall:
         anything that gets louder again is a repeat.
         """
-        assert comes_back(self.fire(table, engine, 'rifle')) < 2.0
+        assert comes_back(self.fire(table, 'rifle')) < 2.0
 
-    def test_and_the_tail_darkens_as_it_goes(self, table, engine):
+    def test_and_the_tail_darkens_as_it_goes(self, table):
         """Air takes the top first, which is the difference between a room and
         static held under a fader."""
-        clip = self.fire(table, engine, 'rifle')
+        clip = self.fire(table, 'rifle')
         assert colour_at(clip, 0.45) < colour_at(clip, 0.02) * 0.6
 
-    def test_the_pistol_is_a_bang_and_not_a_ping(self, table, engine):
-        assert centroid(self.fire(table, engine, 'pistol')) \
-            < centroid(self.clip(table, engine, combatsound.WORLD)) * 0.5
+    def test_the_pistol_is_a_bang_and_not_a_ping(self, table):
+        assert centroid(self.fire(table, 'pistol')) \
+            < centroid(self.clip(table, combatsound.WORLD)) * 0.5
 
-    def test_the_pistol_sits_between_the_other_two(self, table, engine):
+    def test_the_pistol_sits_between_the_other_two(self, table):
         """Above the shotgun's roar and a long way under the rifle's crack.
 
         Which is what it is: a charge with very little round in front of it,
         where the shotgun is all charge and the rifle is nearly all round.
         """
-        pistol = centroid(self.fire(table, engine, 'pistol'))
-        assert centroid(self.fire(table, engine, 'shotgun')) < pistol
-        assert pistol < centroid(self.fire(table, engine, 'rifle'))
+        pistol = centroid(self.fire(table, 'pistol'))
+        assert centroid(self.fire(table, 'shotgun')) < pistol
+        assert pistol < centroid(self.fire(table, 'rifle'))
 
 
 class TestWhatAWeaponSoundsLikeWhenItLands:
@@ -567,38 +543,38 @@ class TestWhatAWeaponSoundsLikeWhenItLands:
     person -- which is what an unnamed weapon and every future one get.
     """
 
-    def clip(self, sounds, engine, key):
+    def clip(self, sounds, key):
         """Through the same bank the match plays from, so identity means something."""
-        return sounds.bank.clip(engine, key)
+        return sounds.bank.clip(key)
 
-    def landed(self, sounds, engine, match, key, on='', surface='stone'):
+    def landed(self, sounds, audio, match, key, on='', surface='stone'):
         """Play one impact from ``key``'s shot; returns the clip it chose."""
         match.impact(point=(1, 0, 0), normal=(0, 1, 0), surface=surface,
                      target=on, by=game.PLAYER_ID, weapon=key)
         sounds.show(match.drain())
-        return engine.played[-1]['source']
+        return audio.plays[-1].source
 
-    def test_a_rifle_round_lands_with_a_chunk(self, sounds, engine, match):
+    def test_a_rifle_round_lands_with_a_chunk(self, sounds, audio, match):
         """Low and short: what a heavy round arriving in something sounds like."""
-        assert centroid(self.landed(sounds, engine, match, 'rifle')) \
-            < centroid(self.clip(sounds, engine, combatsound.WORLD)) * 0.5
+        assert centroid(self.landed(sounds, audio, match, 'rifle')) \
+            < centroid(self.clip(sounds, combatsound.WORLD)) * 0.5
 
     def test_and_so_does_a_rifle_round_that_lands_on_somebody(self, sounds,
-                                                              engine, match):
+                                                              audio, match):
         """Where it matters most: you hit them, and you can hear that you did."""
-        on_stone = self.landed(sounds, engine, match, 'rifle')
-        on_them = self.landed(sounds, engine, match, 'rifle', on='bot1')
+        on_stone = self.landed(sounds, audio, match, 'rifle')
+        on_them = self.landed(sounds, audio, match, 'rifle', on='bot1')
         assert on_them is not on_stone
 
-    def test_a_pistol_round_still_pings(self, sounds, engine, match):
+    def test_a_pistol_round_still_pings(self, sounds, audio, match):
         """It is the weapon with no weight; the report carries it instead."""
-        assert self.landed(sounds, engine, match, 'pistol') \
-            is self.clip(sounds, engine, combatsound.WORLD)
+        assert self.landed(sounds, audio, match, 'pistol') \
+            is self.clip(sounds, combatsound.WORLD)
 
     def test_a_weapon_that_names_nothing_gets_the_generic_pair(self, sounds,
-                                                               engine, match):
-        assert self.landed(sounds, engine, match, 'nothing-like-this') \
-            is self.clip(sounds, engine, combatsound.WORLD)
+                                                               audio, match):
+        assert self.landed(sounds, audio, match, 'nothing-like-this') \
+            is self.clip(sounds, combatsound.WORLD)
 
     def test_an_impact_from_no_weapon_at_all_still_sounds(self, sounds,
                                                           match):

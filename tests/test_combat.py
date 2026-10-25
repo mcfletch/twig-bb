@@ -12,11 +12,10 @@ import inspect
 
 import numpy as np
 import pytest
-from omi_physics import model, raycast
-from omi_physics.world import PhysicsWorld
+from physicsupport import quad, world
 from test_game import floor, started
 
-from twig_bb import arena, collision, combat, weapons
+from twig_bb import arena, collision, combat, hitboxes, weapons
 from twig_bb.surfaces import SurfaceStyle
 from twig_bb.worldgeometry import SurfaceIndex
 
@@ -39,21 +38,15 @@ def _imported_from(node):
 def _styled(w, body, style):
     """A collision map saying the whole of one body is made of ``style``."""
     return collision.MapCollision(
-        world=w, body=body,
+        physics=w, body=body,
         surfaces=SurfaceIndex(ends=np.array([2]), styles=(style,)))
-
-
-def world():
-    return PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
 
 
 def wall(w, x):
     e = 20.0
     points = np.array([(x, -e, -e), (x, e, -e), (x, e, e), (x, -e, e)], dtype='d')
     indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-    shape = w.add_shape(model.Shape.trimesh(points, indices))
-    return w.add_body(model.Motion(type=model.STATIC),
-                      collider=model.Collider(shape=shape), position=(0, 0, 0))
+    return quad(w, points, indices)
 
 
 def match(bots=1, **named):
@@ -427,11 +420,11 @@ class TestWhoIsUnderTheCrosshair:
         self.looking(world(), found)
         assert found.events == []
 
-    def test_the_staged_bodies_are_taken_back_out(self):
-        """Or a later shot meets a capsule this question left behind."""
+    def test_people_do_not_block_a_sight_line(self):
+        """People are bodies in the world, and nobody can see past them for it."""
         w, found = world(), match()
         self.looking(w, found)
-        assert combat.raycast.raycast(w, (0, 0, 0), (1, 0, 0)) is None
+        assert combat.sight_is_clear(w, (0, 0, 0), (20, 0, 0))
 
 
 class TestHowManyHitsAKillTakes:
@@ -572,7 +565,7 @@ class TestAWeaponThatFiresSeveralPellets:
 
 
 class TestPuttingPeopleInTheWorldAndTakingThemOut:
-    """The world between shots must be the map, and must stay that size.
+    """The world between shots holds one body for each person and no more.
 
     A body per combatant per shot is a physics world that grows for the whole
     match, and every ray cast walks every body in it — so a fight that has
@@ -586,16 +579,15 @@ class TestPuttingPeopleInTheWorldAndTakingThemOut:
         for _ in range(50):
             combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
                         direction=(0, 1, 0))
-        assert w.body_count <= 2                # the one bot, and room to spare
+        assert w.world.body_count <= 2          # the one bot, and room to spare
 
-    def test_the_capsules_are_gone_again_between_shots(self):
-        """A trace must never meet a body left behind by an earlier one."""
+    def test_only_the_people_in_the_match_are_left_in_the_world(self):
+        """A trace must never meet a body that is not somebody."""
         w = world()
         found = match()
         combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
                     direction=(1, 0, 0))
-        assert not [body for body in range(w.body_count)
-                    if int(w.collider_shape[body]) >= 0]
+        assert len(hitboxes.Hitboxes.of(w).everybody()) == 1
 
     def test_a_staged_body_is_where_the_combatant_is(self):
         """Reused bodies have to be *moved*, not merely switched back on.
@@ -675,9 +667,7 @@ class TestLineOfSight:
         points = np.array([(-e, 0.2, -e), (e, 0.2, -e), (e, 0.2, e), (-e, 0.2, e)],
                           dtype='d')
         indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-        shape = w.add_shape(model.Shape.trimesh(points, indices))
-        w.add_body(model.Motion(type=model.STATIC),
-                   collider=model.Collider(shape=shape), position=(0, 0, 0))
+        quad(w, points, indices)
         assert combat.can_see(w, match(), 'player', 'bot0')
 
 
@@ -714,18 +704,18 @@ class TestSeeingIsOneFactAboutAPair:
     def casts(self, world, found, seen):
         """How many rays a full round of mutual looking costs."""
         counted = []
-        real = raycast.line_of_sight
+        real = world.line_of_sight
 
         def spy(*args, **named):
             counted.append(1)
             return real(*args, **named)
 
-        raycast.line_of_sight = spy
+        world.line_of_sight = spy
         try:
             for looker in found.ids():
                 combat.visible_targets(world, found, looker, seen=seen)
         finally:
-            raycast.line_of_sight = real
+            del world.line_of_sight
         return len(counted)
 
     def test_a_shared_memo_casts_each_pair_once(self):

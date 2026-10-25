@@ -13,14 +13,9 @@ import time
 
 import numpy as np
 import pytest
-from omi_physics import model
-from omi_physics.world import PhysicsWorld
 
+from physicsupport import quad, world
 from twig_bb import arena, blast, projectiles, weapons
-
-
-def world():
-    return PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
 
 
 def wall(w, x, extent=30.0):
@@ -28,18 +23,14 @@ def wall(w, x, extent=30.0):
     e = extent
     points = np.array([(x, -e, -e), (x, e, -e), (x, e, e), (x, -e, e)], dtype='d')
     indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-    shape = w.add_shape(model.Shape.trimesh(points, indices))
-    return w.add_body(model.Motion(type=model.STATIC),
-                      collider=model.Collider(shape=shape), position=(0, 0, 0))
+    return quad(w, points, indices)
 
 
 def floor(w, y=0.0, extent=60.0):
     e = extent
     points = np.array([(-e, y, -e), (e, y, -e), (e, y, e), (-e, y, e)], dtype='d')
     indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-    shape = w.add_shape(model.Shape.trimesh(points, indices))
-    return w.add_body(model.Motion(type=model.STATIC),
-                      collider=model.Collider(shape=shape), position=(0, 0, 0))
+    return quad(w, points, indices)
 
 
 def match(bots=1):

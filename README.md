@@ -124,8 +124,9 @@ the mouse, and the pointer is grabbed so the view keeps turning past the edge of
 the screen. `m` cycles to keyboard-only walking if you would rather have the
 pointer back. Either way you start at one of the map's spawn points, facing the
 way the mapper aimed it. Gravity and collision come from the
-character controller in `OpenGLContext.move`; jump pads set the capsule's
-velocity outright through the physics trigger system. Water, slime and lava are
+characters of the context's physics service (`context.physics`); jump pads set
+the capsule's velocity outright when its box is inside a push volume's trigger.
+Water, slime and lava are
 volumes rather than floors: you fall in, and being under the surface imposes the
 swim mode, fogs the view and muffles the mix until you are out again — see
 [Water, slime and lava](#water-slime-and-lava).
@@ -873,6 +874,23 @@ from the floor it stands on reads as pasted onto the room.
 
 ## How it is put together
 
+Physics and sound are the context's services, `context.physics` and
+`context.audio`. Nothing in the game is dynamic, so the physics is declared
+`inline` with no scenery colliders (`collision.definition()`): no worker thread
+starts, and its world steps in the frame hook at 10 steps a second, which only
+carries the walkers' bodies. The map is one static trimesh body. The player and
+each bot are `Character`s that `OnIdle` and the rules step with the game's own
+clock (`character.framed = False`), in the order input, navigation, push
+volumes, then the rules; the frame hook does not step them. A shot, a sight line
+and a rocket's sweep are queries the physics answers in the call
+(`physics.raycast`, `physics.line_of_sight`), and a push volume is read with
+`physics.overlap(..., triggers=True)`. A shot passes through the shooter and the
+dead; a sight line passes through everyone. Sounds are `context.audio.play`
+calls.
+
+Tests and tools use `collision.standalone()`, the same service with no context,
+which nothing steps.
+
 | Module | What it does |
 |---|---|
 | `bspfile` | the `IBSP` container: header, directory, lumps |
@@ -886,7 +904,10 @@ from the floor it stands on reads as pasted onto the room.
 | `q3shader` | Quake 3 `.shader` material scripts |
 | `materials` | texture names to images, surface styles to PBR materials |
 | `scene` | one shape per batch, with its lightmap page wired in |
-| `jumppads` | push volumes, driven by the physics trigger system |
+| `collision` | the map as one static body of the context's physics, and the surface of each triangle |
+| `hitboxes` | the body each combatant is in the physics: a walker's character, or a capsule |
+| `walkers` | a character of the physics for each combatant the rules move |
+| `jumppads` | push volumes, as trigger volumes in the physics |
 | `liquids` | water, slime and lava as volumes to swim in |
 | `maploader` | check the version, read the map, and hand back a loaded map |
 | `download` | fetch and unpack archives through the OpenGLContext resolver |
@@ -1212,7 +1233,7 @@ hands stays clear while the far wall does not, which is what being inside a
 medium looks like. A flat tint would colour both alike and read as a pane of
 glass.
 
-**The sound muffles**, through the whole-mix low-pass in the audio engine — 75%
+**The sound muffles**, through `context.audio.muffle`, the whole-mix low-pass: 75%
 under water, more under slime and lava, and never total, because silence reads
 as the sound having broken.
 

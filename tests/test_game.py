@@ -14,9 +14,8 @@ from unittest import mock
 
 import numpy as np
 import pytest
-from omi_physics import model
 from omi_physics.character import CharacterCapabilities
-from omi_physics.world import PhysicsWorld
+from physicsupport import quad, world as physics_world
 from OpenGLContext import visitor
 from OpenGLContext.scenegraph.box import Box
 from vrml.vrml97 import nodetypes
@@ -51,14 +50,12 @@ class FakeMap:
 
 
 def floor():
-    world = PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
+    world = physics_world()
     e = 60.0
     points = np.array([(-e, 0.0, -e), (e, 0.0, -e), (e, 0.0, e), (-e, 0.0, e)],
                       dtype='d')
     indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-    shape = world.add_shape(model.Shape.trimesh(points, indices))
-    world.add_body(model.Motion(type=model.STATIC),
-                   collider=model.Collider(shape=shape), position=(0, 0, 0))
+    quad(world, points, indices)
     return world
 
 
@@ -254,9 +251,7 @@ class TestDrivingThem:
         points = np.array([(2.0, -e, -e), (2.0, e, -e), (2.0, e, e), (2.0, -e, e)],
                           dtype='d')
         indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-        shape = world.add_shape(model.Shape.trimesh(points, indices))
-        world.add_body(model.Motion(type=model.STATIC),
-                       collider=model.Collider(shape=shape), position=(0, 0, 0))
+        quad(world, points, indices)
         found = started(bots=1, spawns=((0, 0, 0), (10, 0, 0)))
         minds = game.place_bots(found, seed=3)
         minds['bot1'].facing = np.array([-1.0, 0.0, 0.0])

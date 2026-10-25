@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from omi_audio.device import NullDevice
-from omi_audio.engine import AudioEngine
-from OpenGLContext.audio import scene as audioscene
+from OpenGLContext.audio.manager import Audio
+from OpenGLContext.testing.audio import RecordingAudio
 
 from twig_bb import liquids, underwater
 
@@ -22,27 +21,23 @@ from twig_bb import liquids, underwater
 class FakeContext:
     """A context with the two things being submerged reaches.
 
-    The fog is a real ``Fog`` node and the engine is a real ``AudioEngine`` on
-    a null device, because the muffle is a number on the mixer and the point of
-    the test is that it gets there.
+    The fog is a real ``Fog`` node and the audio is a recording one, because the
+    muffle is a number on the audio and the point of the test is that it gets
+    there.
     """
 
-    def __init__(self):
+    def __init__(self, audio=None):
         self.fog = underwater.liquid_fog()
+        self.audio = audio if audio is not None else RecordingAudio()
 
 
 @pytest.fixture
 def context():
-    """A context with a real audio engine attached the way one really is."""
-    made = FakeContext()
-    audioscene.attach(made, AudioEngine(device=NullDevice(sample_rate=8000),
-                                        voices=4))
-    yield made
-    audioscene.close(made)
+    return FakeContext()
 
 
 def muffle(context):
-    return audioscene.existing_engine(context).muffle
+    return context.audio.muffle
 
 
 def pool(kind, lo=(0, 0, 0), hi=(10, 5, 10)):
@@ -163,7 +158,8 @@ class TestTheWholeStepFromAViewer:
         A machine with no audio has no engine on its context at all, and
         walking into a pool must not be the thing that tries to make one.
         """
-        silent = FakeContext()
+        made = []
+        silent = FakeContext(Audio(engine_factory=lambda: made.append(1)))
         underwater.update(silent, pool(liquids.WATER), (5, 2, 5))
         assert silent.fog.visibilityRange > 0.0
-        assert audioscene.existing_engine(silent) is None
+        assert not made

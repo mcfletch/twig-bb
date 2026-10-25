@@ -26,7 +26,7 @@ from OpenGLContext.ui.debugoverlay import physics_provider
 
 from .worldgeometry import SCENE_SCALE
 
-__all__ = ['combat_provider', 'install', 'map_provider',
+__all__ = ['combat_provider', 'install', 'map_provider', 'physics_world',
            'player_provider']
 
 
@@ -41,7 +41,7 @@ def install(context: Any) -> None:
     overlay.register('Player', player_provider(context), order=50)
     overlay.register('Combat', combat_provider(context), order=55)
     overlay.register('Physics',
-                     physics_provider(lambda: _physics_world(context)),
+                     physics_provider(lambda: physics_world(context)),
                      order=60)
 
 
@@ -237,12 +237,13 @@ def _to_map(scene: tuple[float, float, float]) -> tuple[float, float, float]:
     return (x / SCENE_SCALE, -z / SCENE_SCALE, y / SCENE_SCALE)
 
 
-def _physics_world(context: Any) -> Any:
-    """The physics world if the viewer has built one, else None.
+def physics_world(context: Any) -> Any:
+    """The world of the physics the viewer is walking in, else None.
 
     Through a method on the context rather than a stored reference, because the
-    world is replaced whenever a map is (re)loaded and a provider holding the
+    physics is replaced whenever a map is (re)loaded and a provider holding the
     first would report on it forever.
     """
-    getter = getattr(context, 'physicsWorld', None)
-    return getter() if getter is not None else None
+    getter = getattr(context, 'walkingPhysics', None)
+    physics = getter() if getter is not None else None
+    return None if physics is None else physics.world

@@ -35,9 +35,10 @@ synthesised stand-in: an edit to the table rather than a change to any code.
 die because content is absent, which is the rule the texture resolver already
 follows.
 
-The engine is :mod:`omi_audio` and does the hard part: the voice pool, the
-stealing rule, the distance curve and the pan.  What is here is only which
-sound, how loud, and from where — which is the half that is a design.
+The context's :class:`~OpenGLContext.audio.manager.Audio` plays them, over
+:mod:`omi_audio`'s voice pool, stealing rule, distance curve and pan.  What is
+here is only which sound, how loud, and from where, which is the half that is
+a design.
 """
 
 from __future__ import annotations
@@ -378,11 +379,11 @@ class SoundBank:
         #: What each key resolved to, by key.  None is a remembered miss.
         self.resolved: dict[str, Any] = {}
 
-    def clip(self, engine: Any, key: str) -> Any:
-        """The clip for a key, or None if there is nothing to play."""
+    def clip(self, key: str) -> Any:
+        """What plays for a key: a clip, or the path of a file; None if there is nothing."""
         if key in self.resolved:
             return self.resolved[key]
-        found = self._make(engine, self.table.by_key(key))
+        found = self._make(self.table.by_key(key))
         self.resolved[key] = found
         return found
 
@@ -390,8 +391,8 @@ class SoundBank:
         """The table entry for a key, for its gain and its priority."""
         return self.table.by_key(key)
 
-    def _make(self, engine: Any, voice: Optional[Voice]) -> Any:
-        """One voice as a clip: its file if it names one, else arithmetic.
+    def _make(self, voice: Optional[Voice]) -> Any:
+        """One voice as a clip, or the path of its file if it names one; else arithmetic.
 
         A ``shape`` the generators do not answer to is made as an
         :data:`IMPACT`, for the reason a missing file is silence rather than a
@@ -407,7 +408,7 @@ class SoundBank:
                 log.warning('no sound file at %s; %s will be silent',
                             path, voice.key)
                 return None
-            return engine.clip(path)
+            return path
         if str(voice.shape) == RUMBLE:
             made = synth.rumble(duration=float(voice.duration),
                                 amplitude=float(voice.amplitude),
@@ -441,20 +442,20 @@ class SoundBank:
 
 
 class CombatSound:
-    """One match's events, played through a context's audio engine.
+    """One match's events, played through a context's audio.
 
-    ``engine`` is a callable rather than an engine, so that a match with
-    nothing to say never opens a device: OpenGLContext gives a context its
-    engine on first ask, and asking is what starts an audio thread.
+    ``audio`` is a callable rather than an :class:`~OpenGLContext.audio.manager.Audio`,
+    so that a match with nothing to say never asks for one: the device opens
+    at the first sound played.
     """
 
     def __init__(self, match: Any, table: Optional[SoundTable] = None,
-                 engine: Optional[Callable[[], Any]] = None,
+                 audio: Optional[Callable[[], Any]] = None,
                  weapons: Any = None) -> None:
         self.match = match
         self.bank = SoundBank(table)
         self.weapons = weapons
-        self._engine = engine if engine is not None else (lambda: None)
+        self._audio = audio if audio is not None else (lambda: None)
         #: An emitter record per placement, rewritten in place: a firefight
         #: asks for a dozen sounds a second and allocating two records for
         #: each of them is a stutter nobody can point at.
@@ -472,12 +473,12 @@ class CombatSound:
                   if what is not None]
         if not wanted:
             return 0
-        engine = self._engine()
-        if engine is None:
+        audio = self._audio()
+        if audio is None:
             return 0
         if platform is not None:
-            engine.listen(platform)
-        return sum(self._play(engine, key, position) for key, position in wanted)
+            audio.listener = platform
+        return sum(self._play(audio, key, position) for key, position in wanted)
 
     # -- what an event sounds like ---------------------------------------
     def _sound(self, event: Any) -> Optional[tuple]:
@@ -551,18 +552,18 @@ class CombatSound:
         return tuple(float(value) for value in one.position)
 
     # -- playing it -------------------------------------------------------
-    def _play(self, engine: Any, key: str,
+    def _play(self, audio: Any, key: str,
               position: Optional[Sequence[float]]) -> int:
         """Start one sound; returns 1 if a voice took it and 0 otherwise."""
-        clip = self.bank.clip(engine, key)
+        clip = self.bank.clip(key)
         voice = self.bank.voice(key)
         if clip is None or voice is None:
             return 0
         emitter = self._here if position is None else self._there
-        started = engine.play(clip, emitter=emitter, position=position,
-                              gain=float(voice.gain),
-                              priority=float(voice.priority), loop=False)
-        return 1 if started is not None else 0
+        started = audio.play(clip, at=position, emitter=emitter,
+                             gain=float(voice.gain),
+                             priority=float(voice.priority), loop=False)
+        return 1 if started.playing else 0
 
 
 def _emitter(kind: str) -> audiomodel.AudioEmitter:

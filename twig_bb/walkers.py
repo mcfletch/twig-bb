@@ -15,6 +15,11 @@ frame rate into a shudder. :meth:`Walkers.place` goes through
 :meth:`~omi_physics.character.CharacterController.safe_bind`, so a body put
 where a level's geometry is gets dug back out of it.
 
+Each walker is a :class:`~OpenGLContext.physics.character.Character` of the
+physics service, so a shot meets it as a body.  They are stepped here, with the
+rules' own step, and not by the service's frame: a bot's position is read in
+the same call that moves it.
+
 The player's own capsule is *not* one of these. It is driven by a person
 through the navigation platform, and giving it a second owner here would be two
 things writing one position. What this owns is everybody the rules move.
@@ -30,6 +35,9 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from omi_physics.character import CharacterController
+from OpenGLContext.physics.character import Character
+
+from . import hitboxes
 
 log = logging.getLogger(__name__)
 
@@ -40,7 +48,7 @@ UP = np.array([0.0, 1.0, 0.0])
 
 
 class Walkers:
-    """One character controller per combatant the rules move, by id.
+    """One character per combatant the rules move, by id.
 
     Made lazily: a bot gets a body the first time it is asked to move, seated
     out of whatever geometry it was placed in.  That is deliberate — a match is
@@ -49,15 +57,15 @@ class Walkers:
     empty at the wrong one.
     """
 
-    def __init__(self, world: Any, capabilities: Any,
+    def __init__(self, physics: Any, capabilities: Any,
                  gravity: float = 9.81) -> None:
-        self.world = world
+        self.physics = physics
         #: The proportions and speeds every walker shares.  The player's own,
         #: because a bot that could not go where the player can is a bot that
         #: reads as broken rather than as different.
         self.capabilities = capabilities
         self.gravity = float(gravity)
-        self._walkers: dict[str, CharacterController] = {}
+        self._walkers: dict[str, Character] = {}
 
     def __len__(self) -> int:
         return len(self._walkers)
@@ -70,7 +78,8 @@ class Walkers:
 
     def of(self, id: str) -> Optional[CharacterController]:
         """The controller walking as ``id``, or None if there is not one yet."""
-        return self._walkers.get(id)
+        walker = self._walkers.get(id)
+        return None if walker is None else walker.controller
 
     def place(self, id: str, feet: ArrayLike) -> CharacterController:
         """Put ``id`` in the world standing at ``feet``, out of any geometry.
@@ -94,23 +103,32 @@ class Walkers:
         Replaces whatever was walking as ``id``, so a respawn is a fresh body
         rather than the old one teleported with its fall speed intact.
         """
-        stood = np.asarray(feet, dtype='d')[:3]
-        centre = stood + UP * (self.capabilities.standHeight * 0.5
-                               + self.capabilities.stepHeight)
-        walker = CharacterController(self.world, self.capabilities,
-                                     position=centre, gravity=self.gravity)
-        if not walker.safe_bind(centre):    # pragma: no cover - no map does it
+        lifted = np.asarray(feet, dtype='d')[:3] + UP * self.capabilities.stepHeight
+        self.forget(id)
+        walker = self.physics.add_character(
+            capabilities=self.capabilities, gravity=self.gravity, position=lifted)
+        walker.framed = False
+        if not walker.teleport(lifted):    # pragma: no cover - no map does it
             # Somewhere with no clear space at all, which no level presents:
             # depenetration walks a capsule out of anything a map is made of.
             # Said out loud rather than left silent, because the alternative
             # symptom is a bot that simply stands still for ever.
-            log.warning('%s was placed with no clear space at %s', id, stood)
+            log.warning('%s was placed with no clear space at %s', id, lifted)
         self._walkers[id] = walker
-        return walker
+        hitboxes.Hitboxes.of(self.physics).adopt(id, walker)
+        return walker.controller
 
     def forget(self, id: str) -> None:
         """Take somebody's body out of the world.  A match ending, a bot removed."""
-        self._walkers.pop(id, None)
+        walker = self._walkers.pop(id, None)
+        if walker is not None:
+            hitboxes.Hitboxes.of(self.physics).release(id)
+            walker.remove()
+
+    def clear(self) -> None:
+        """Take everybody's body out of the world.  A match ending, a map unloading."""
+        for id in list(self._walkers):
+            self.forget(id)
 
     def walk(self, id: str, feet: ArrayLike,
              heading: Optional[ArrayLike], dt: float) -> np.ndarray:
@@ -121,13 +139,13 @@ class Walkers:
         all still apply, and a bot standing at the top of a ramp should slide
         down it rather than hang there.
         """
-        walker = self._walkers.get(id)
-        if walker is None:
-            walker = self.place(id, feet)
+        if id not in self._walkers:
+            self.place(id, feet)
+        walker = self._walkers[id]
         walker.set_move(np.zeros(3) if heading is None
                         else np.asarray(heading, dtype='d'))
         walker.update(max(0.0, float(dt)))
-        return walker.base()
+        return walker.position
 
     def shove(self, id: str, velocity: ArrayLike) -> bool:
         """Throw somebody, in metres per second; False if they have no body.
@@ -144,5 +162,5 @@ class Walkers:
 
     def describe(self) -> dict[str, Any]:
         """What this is holding, as rows for the developer overlay."""
-        stuck = sum(1 for walker in self._walkers.values() if walker.stuck)
+        stuck = sum(1 for walker in self._walkers.values() if walker.controller.stuck)
         return {'walkers': len(self._walkers), 'stuck': stuck}

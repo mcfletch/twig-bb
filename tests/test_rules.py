@@ -12,14 +12,9 @@ import inspect
 
 import numpy as np
 import pytest
-from omi_physics import model
-from omi_physics.world import PhysicsWorld
 
+from physicsupport import world
 from twig_bb import arena, avatar, bots, falling, game, items, liquids, projectiles, rules, weapons
-
-
-def world():
-    return PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
 
 
 def match(bots_in=1, **named):

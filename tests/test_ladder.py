@@ -21,8 +21,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from omi_physics import model
-from omi_physics.world import PhysicsWorld
+from physicsupport import quad, world as physics_world
 
 from twig_bb import arena, bots, combat, game, projectiles, weapons
 from twig_bb.player import PlayerState
@@ -39,14 +38,12 @@ ROOM = 12.0
 
 def room():
     """A floor and nothing else: an arena with no cover, so aim decides it."""
-    world = PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
+    world = physics_world()
     extent = ROOM * 2
     points = np.array([(-extent, 0.0, -extent), (extent, 0.0, -extent),
                        (extent, 0.0, extent), (-extent, 0.0, extent)], dtype='d')
     indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-    shape = world.add_shape(model.Shape.trimesh(points, indices))
-    world.add_body(model.Motion(type=model.STATIC),
-                   collider=model.Collider(shape=shape), position=(0, 0, 0))
+    quad(world, points, indices)
     return world
 
 

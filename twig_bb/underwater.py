@@ -1,17 +1,15 @@
 """Being *inside* a liquid: what the view and the mix do about it.
 
-All of it is the engine's now --
 :mod:`OpenGLContext.scenegraph.water.medium` holds what each substance does to
-a body in it, and :mod:`OpenGLContext.scenegraph.water.submersion` spends that
-on the fog node the render pass already binds and on the whole-mix low-pass the
-audio engine already carries. What is left here is the map's own vocabulary:
-this game names its liquids after a Quake III shader's ``surfaceparm``, and
-this is where those names meet the engine's media.
+a body in it.  :func:`update` spends that on the fog node the render pass
+already binds and on the whole-mix low-pass of the context's audio
+(``context.audio.muffle``).  What is here is the map's own vocabulary: this
+game names its liquids after a Quake III shader's ``surfaceparm``, and this is
+where those names meet the engine's media.
 
-The numbers moved with the code, and the reasoning with them: water is dark and
-close rather than a pale haze, because water *absorbs* where fog veils; lava is
-opaque and closer than arm's length, because a player who has fallen into it
-should be in no doubt which of the three they are in.
+Water is dark and close rather than a pale haze, because water *absorbs* where
+fog veils; lava is opaque and closer than arm's length, because a player who
+has fallen into it should be in no doubt which of the three they are in.
 """
 
 from __future__ import annotations
@@ -68,7 +66,16 @@ def update(context: Any, volumes: Any, point: Sequence[float]) -> str:
 
     Called once a frame with the camera's position; returns the liquid it found
     so a caller can report it. The volumes are this game's --
-    :class:`twig_bb.liquids.LiquidVolumes`, read out of the BSP -- and are asked
-    the same question the engine asks its own.
+    :class:`twig_bb.liquids.LiquidVolumes`, read out of the BSP -- and answer
+    ``medium_at(point)`` as the engine's own do.
+
+    The mix is muffled through ``context.audio.muffle``, which is held until a
+    device opens: walking into a pool does not start the audio on a machine
+    that has made no sound.
     """
-    return submersion.submerge(context, volumes, point)
+    name = volumes.medium_at(point) if volumes is not None else ''
+    fog = getattr(context, 'fog', None)
+    if fog is not None:
+        apply(fog, name)
+    context.audio.muffle = muffle_for(name)
+    return name

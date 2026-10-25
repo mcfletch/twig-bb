@@ -16,6 +16,8 @@ from OpenGLContext.events.inputstate import InputState
 from OpenGLContext.events.mouseevents import MouseButtonEvent
 from OpenGLContext.move import viewplatform
 from OpenGLContext.move.viewplatform import ViewPlatform
+from OpenGLContext.testing.audio import RecordingAudio
+from physicsupport import slab, world
 from viewersupport import (
     BindingRecorder,
     HeadlessContext,
@@ -33,6 +35,7 @@ from twig_bb import (
     projectiles,
     rules,
     viewer,
+    walkers,
     weapons,
 )
 from twig_bb import telemetry as gamemarks
@@ -449,7 +452,7 @@ class TestTheMatchWiringStaysInStep:
     def context(self):
         """The match wiring built twice, as a launch does.
 
-        The weapon table and the audio engine are supplied rather than built:
+        The weapon table and the audio are supplied rather than built:
         what is under test is which objects the presenter ends up holding, and
         loading a first-person model to find that out would be a test that
         failed for two reasons.
@@ -458,7 +461,7 @@ class TestTheMatchWiringStaysInStep:
         made.config = viewer.build_parser().parse_args(['map.bsp'])
         made.loaded = None
         made.weapons = weapons.default_table()
-        made._audioEngine = lambda: None
+        made.audio = RecordingAudio()
         for name in ('_buildMatch', '_installMatch', '_bindPresenter'):
             setattr(made, name,
                     getattr(viewer.TwigContext, name).__get__(made))
@@ -479,6 +482,15 @@ class TestTheMatchWiringStaysInStep:
     def test_the_sounds_it_plays_are_for_the_match_being_played(self):
         made = self.context()
         assert made._presenter.sounds.match is made.arena
+
+    def test_the_bodies_of_the_match_it_replaces_are_taken_out_of_the_physics(self):
+        physics = world()
+        slab(physics, (-20, -4, -20), (20, 0, 20))
+        made = self.context()
+        made.rules.walking = walkers.Walkers(physics, viewer.character_capabilities())
+        made.rules.walking.place('bot0', (0.0, 0.0, 0.0))
+        made._buildMatch()          # what loading another level does
+        assert physics.characters == ()
 
     def test_the_bots_think_about_the_match_being_played(self):
         made = self.context()

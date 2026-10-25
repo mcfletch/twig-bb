@@ -9,6 +9,8 @@ is half built.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from OpenGLContext.ui.debugoverlay import DebugOverlay
@@ -85,8 +87,8 @@ class Viewer:
     def getViewPlatform(self):
         return None
 
-    def physicsWorld(self):
-        return self._world
+    def walkingPhysics(self):
+        return None if self._world is None else SimpleNamespace(world=self._world)
 
 
 @pytest.fixture

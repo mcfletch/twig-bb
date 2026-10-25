@@ -12,13 +12,12 @@ import os
 import bspbuilder
 import numpy as np
 import pytest
-from omi_physics import model
-from omi_physics.world import PhysicsWorld
 from OpenGLContext.contextdefinition import ContextDefinition
 from OpenGLContext.events import eventhandlermixin, keyboardevents
 from OpenGLContext.move import modes as movemodes
 from OpenGLContext.move.navigation import NavigationManager
 from OpenGLContext.move.physicsplatform import PhysicsViewPlatform
+from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.ui.widgets import Label
 from viewersupport import (
@@ -28,11 +27,23 @@ from viewersupport import (
     NavStub,
     NullInput,
     look_once,
+    platform_in,
     synthetic_map,
     walking_platform,
 )
 
-from twig_bb import collision, liquids, mapnotice, maploader, viewer
+from twig_bb import (
+    arena,
+    avatar,
+    collision,
+    game,
+    hitboxes,
+    liquids,
+    mapnotice,
+    maploader,
+    viewer,
+    weapons,
+)
 from twig_bb import debug as twigdebug
 
 # -- rendering environment ----------------------------------------------------
@@ -162,9 +173,10 @@ def test_the_avatar_is_the_size_the_spec_gives_a_player():
 
 def test_the_collision_world_holds_the_map_as_one_static_mesh(tmp_path):
     loaded = maploader.load(synthetic_map(tmp_path))
-    world = collision.from_map(loaded).world
-    assert world.body_count == 1
-    assert int(world.motion_type[0]) != 2        # not kinematic; a static body
+    built = collision.from_map(loaded)
+    assert built.physics.slot_of(built.body) == 0
+    assert built.physics.world.body_count == 1
+    assert built.body.kind == 'static'           # not kinematic; a static body
 
 
 def test_a_map_with_nothing_solid_has_no_collision_world(tmp_path):
@@ -179,9 +191,7 @@ def test_the_jump_pad_impulse_reaches_the_character(tmp_path):
     """The end-to-end rule: a pad sets the capsule's motion outright, which is
     what `apply_impulse` does (SPEC-TRIGGER-PUSH §2.4)."""
     loaded = maploader.load(synthetic_map(tmp_path))
-    world = collision.from_map(loaded).world
-    nav = PhysicsViewPlatform(world, viewer.character_capabilities(),
-                              position=(0, 1, 0))
+    nav = platform_in(collision.from_map(loaded).physics)
     nav.character.vy = -5.0
     nav.apply_impulse(np.array([0.0, 7.0, 0.0]))
     assert nav.character.vy == pytest.approx(7.0)    # replaced, not added
@@ -873,25 +883,31 @@ def test_walking_and_jumping_happen_in_the_same_frame(tmp_path):
 
 # -- swimming -----------------------------------------------------------------
 
-def test_the_physics_world_is_found_through_the_character(tmp_path):
+def test_the_physics_is_found_through_the_character(tmp_path):
     """The one query the bots, the shooting and the overlay all go through.
 
-    A view platform does not hold the world — its *character* does — so asking
-    the platform for one silently answered None.  Nothing raised: the bots
-    simply never thought, no shot was ever traced, and the developer overlay
-    quietly dropped its Physics section.  A wrong answer that everything
-    downstream treats as "not ready yet" is the kind that hides for a long
-    time, which is why this is tested rather than eyeballed.
+    A view platform does not hold the physics, its *character* does, so
+    asking the platform for one silently answered None.  Nothing raised: the
+    bots simply never thought, no shot was ever traced, and the developer
+    overlay quietly dropped its Physics section.  A wrong answer that
+    everything downstream treats as "not ready yet" is the kind that hides for
+    a long time, which is why this is tested rather than eyeballed.
     """
     nav = walking_platform(tmp_path)
     context = HeadlessContext(nav)
-    assert context.physicsWorld() is nav.character.world
+    assert context.walkingPhysics() is nav.managed.physics
 
 
-def test_no_physics_world_before_walking_begins(tmp_path):
+def test_no_physics_before_walking_begins(tmp_path):
     context = HeadlessContext(walking_platform(tmp_path))
     context._nav = None  # noqa: SLF001 the viewer's navigator, set on a headless context
-    assert context.physicsWorld() is None
+    assert context.walkingPhysics() is None
+
+
+def test_the_overlay_reads_the_world_of_the_physics_walking_has_begun_in(tmp_path):
+    nav = walking_platform(tmp_path)
+    context = HeadlessContext(nav)
+    assert twigdebug.physics_world(context) is nav.managed.physics.world
 
 
 def _mode(name):
@@ -1041,7 +1057,7 @@ def _quad(points, corners):
 
 
 def _pool_world():
-    """A deck at y=0 with a pit in the middle of it, as one static trimesh."""
+    """A deck at y=0 with a pit in the middle of it, as one static trimesh in a physics."""
     half, floor, edge = POOL_HALF, POOL_FLOOR, 8.0
     points, triangles = [], []
     spans = [(-edge, -half), (half, edge)]
@@ -1071,12 +1087,10 @@ def _pool_world():
                                     (sign * edge, 0.0, edge),
                                     (sign * edge, 4.0, edge),
                                     (sign * edge, 4.0, -edge)])
-    world = PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
-    shape = world.add_shape(model.Shape.trimesh(np.array(points, dtype='d'),
-                                                np.array(triangles, dtype='i')))
-    world.add_body(model.Motion(type=model.STATIC),
-                   collider=model.Collider(shape=shape), position=(0, 0, 0))
-    return world
+    physics = collision.standalone()
+    physics.add_static(None, Proxy.trimesh(np.array(points, dtype='d'),
+                                           np.array(triangles, dtype='i')))
+    return physics
 
 
 class _Holding(NullInput):
@@ -1099,8 +1113,7 @@ def _swim_out(seconds=12.0, keys=('w', ' ')):
     volumes = liquids.LiquidVolumes([liquids.LiquidVolume(
         mins=np.array([-POOL_HALF, POOL_FLOOR, -POOL_HALF]),
         maxs=np.array([POOL_HALF, POOL_SURFACE, POOL_HALF]))])
-    platform = PhysicsViewPlatform(_pool_world(), viewer.character_capabilities(),
-                                   position=(0.0, POOL_FLOOR + 1.0, 0.0))
+    platform = platform_in(_pool_world(), (0.0, POOL_FLOOR + 1.0, 0.0))
     platform.bind((0.0, POOL_FLOOR + 1.0, 0.0))
     platform.yaw = np.pi                        # forward is +z
     modes = {mode.name: mode for mode in viewer.movement_modes()}
@@ -1430,3 +1443,27 @@ class TestCalledOutWhenTheMapStarts:
 
     def test_no_notice_yet_posts_nothing_rather_than_failing(self):
         assert self._context(None) == []
+
+
+# -- seating the player -------------------------------------------------------
+
+def test_the_player_is_seated_as_a_character_the_game_steps(tmp_path):
+    built = collision.from_map(maploader.load(synthetic_map(tmp_path)))
+    nav = viewer.seat_player(built.physics, eye=(0.0, 1.5, 0.0), yaw=0.5, gravity=9.81)
+    match = arena.Arena(weapons=weapons.default_table())
+    match.add(game.PLAYER_ID, position=(0.0, 0.0, 0.0))
+    assert nav.managed.framed is False
+    assert nav.yaw == pytest.approx(0.5)
+    # Bound onto the floor beneath the eye, which is the map's y=0.
+    assert nav.camera_position() == pytest.approx((0.0, avatar.EYE_HEIGHT, 0.0), abs=0.05)
+    assert hitboxes.Hitboxes.of(built.physics).stage(match) == {
+        nav.managed.body: game.PLAYER_ID}
+
+
+def test_the_player_seated_is_stepped_by_the_navigator_update(tmp_path):
+    built = collision.from_map(maploader.load(synthetic_map(tmp_path)))
+    nav = viewer.seat_player(built.physics, eye=(0.0, 1.5, 0.0), yaw=0.0, gravity=9.81)
+    nav.set_move(forward=1.0)
+    for _ in range(30):
+        nav.update(1.0 / 60.0)
+    assert nav.camera_position()[2] < -0.5

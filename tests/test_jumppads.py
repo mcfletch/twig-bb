@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from OpenGLContext.physics.proxy import Proxy
 
-from twig_bb import jumppads
+from twig_bb import collision, jumppads
 from twig_bb.entities import Entity
 from twig_bb.worldgeometry import SCENE_SCALE, to_scene_points
 
@@ -460,3 +461,39 @@ def test_the_arc_starts_at_the_top_of_the_pad_not_its_floor():
     flight = jumppads.arc_flight_time(np.array([0.0, 0.0, 16.0]),
                                       np.array([512.0, 0.0, 512.0]), 800.0)
     assert volumes[0].velocity[0] == pytest.approx(512.0 / flight, rel=1e-6)
+
+
+# -- the volumes live in the game's physics -----------------------------------
+
+def test_the_volumes_are_triggers_in_the_physics_the_system_is_given():
+    physics = collision.standalone()
+    volumes = jumppads.push_volumes(_map(angle='-1', speed='100'), MAP_GRAVITY)
+    system = jumppads.PushSystem(volumes, physics=physics)
+    inside = physics.overlap(Proxy.box((0.1, 0.1, 0.1)), _scene((64.0, 64.0, 16.0)),
+                             triggers=True)
+    assert system.physics is physics
+    assert len(inside) == 1
+
+
+def test_a_system_with_no_physics_given_makes_its_own():
+    system = _system(angle='-1', speed='100')
+    assert system.update(1 / 60.0, _scene((64.0, 64.0, 16.0))) is not None
+
+
+def test_the_push_is_read_from_the_physics_in_the_same_call():
+    """The physics is never stepped: the answer comes from the overlap."""
+    physics = collision.standalone()
+    system = jumppads.PushSystem(
+        jumppads.push_volumes(_map(angle='-1', speed='100'), MAP_GRAVITY), physics=physics)
+    assert system.update(1 / 60.0, _scene((64.0, 64.0, 16.0))) is not None
+    assert system.update(1 / 60.0, _scene((1000.0, 1000.0, 1000.0))) is None
+    assert system.update(1 / 60.0, _scene((64.0, 64.0, 16.0))) is not None
+
+
+def test_closing_a_system_takes_its_volumes_out_of_the_physics():
+    physics = collision.standalone()
+    system = jumppads.PushSystem(
+        jumppads.push_volumes(_map(angle='-1', speed='100'), MAP_GRAVITY), physics=physics)
+    system.close()
+    assert physics.overlap(Proxy.box((0.1, 0.1, 0.1)), _scene((64.0, 64.0, 16.0)),
+                           triggers=True) == []

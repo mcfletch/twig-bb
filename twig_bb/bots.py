@@ -306,7 +306,7 @@ class Bot:
         self._offset = self._phase
 
     # -- the senses, identical at every difficulty -----------------------
-    def perceive(self, world: Any, arena: Any,
+    def perceive(self, physics: Any, arena: Any,
                  seen: Optional[dict] = None,
                  rooms: Any = None) -> list[str]:
         """Everyone this bot can *actually* see, nearest first.
@@ -324,12 +324,12 @@ class Bot:
         # a ray cast, and asking the cheap ones first is the difference between
         # casting at everybody in the level and casting at whoever could
         # plausibly be seen.  See :func:`twig_bb.combat.visible_targets`.
-        return combat.visible_targets(world, arena, self.id,
+        return combat.visible_targets(physics, arena, self.id,
                                       within=SIGHT_RANGE, facing=self.facing,
                                       cone=FIELD_OF_VIEW, seen=seen,
                                       rooms=rooms)
 
-    def look(self, world: Any, arena: Any, dt: float,
+    def look(self, physics: Any, arena: Any, dt: float,
              seen: Optional[dict] = None, rooms: Any = None) -> list[str]:
         """Everyone this bot can see, looked up again only now and then.
 
@@ -347,7 +347,7 @@ class Bot:
             # looks is answered by one, which is what a look *is*.  The offset
             # is spent here, on the first look after a reset.
             self._since_look, self._offset = self._offset, 0.0
-            self._seen = self.perceive(world, arena, seen=seen, rooms=rooms)
+            self._seen = self.perceive(physics, arena, seen=seen, rooms=rooms)
             return self._seen
         return [id for id in self._seen if _alive(arena, id)]
 
@@ -358,7 +358,7 @@ class Bot:
         return cosine >= math.cos(math.radians(FIELD_OF_VIEW))
 
     # -- thinking ---------------------------------------------------------
-    def think(self, world: Any, arena: Any, dt: float,
+    def think(self, physics: Any, arena: Any, dt: float,
               seen: Optional[dict] = None, rooms: Any = None) -> Command:
         """One tick of this bot's mind; returns what it wants to do.
 
@@ -372,7 +372,7 @@ class Bot:
         if me is None or not me.alive:
             self.reset()
             return Command(id=self.id)
-        looked = self.look(world, arena, step, seen=seen, rooms=rooms)
+        looked = self.look(physics, arena, step, seen=seen, rooms=rooms)
         self._watch(looked, step)
         if not self.target:
             self._watch_drift(None, step)

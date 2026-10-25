@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from omi_physics import model, raycast
-from omi_physics.world import PhysicsWorld
+from omi_physics import raycast
+from OpenGLContext.physics.proxy import Proxy
+from OpenGLContext.physics.queries import Hit
+from OpenGLContext.physics.service import Physics
 
 from twig_bb import collision
 from twig_bb.surfaces import SurfaceStyle
@@ -39,8 +41,24 @@ class TestBuildingItFromAMap:
 
     def test_a_map_with_solid_geometry_becomes_a_world(self):
         built = collision.from_geometry(_two_walls())
-        assert isinstance(built.world, PhysicsWorld)
-        assert built.world.body_count == 1
+        assert isinstance(built.physics, Physics)
+        assert built.physics.slot_of(built.body) == 0
+        assert built.physics.world.body_count == 1
+
+    def test_a_map_is_added_to_the_physics_it_is_given(self):
+        physics = collision.standalone()
+        built = collision.from_geometry(_two_walls(), physics)
+        assert built.physics is physics
+        assert physics.raycast((0, 0, 0), (1, 0, 0)).body is built.body
+
+    def test_the_map_is_one_static_body(self):
+        built = collision.from_geometry(_two_walls())
+        assert built.body.kind == 'static'
+
+    def test_a_map_taken_away_is_no_longer_met(self):
+        built = collision.from_geometry(_two_walls())
+        built.close()
+        assert built.physics.raycast((0, 0, 0), (1, 0, 0)) is None
 
     def test_a_map_with_nothing_solid_has_no_collision_at_all(self):
         builder = GeometryBuilder()
@@ -51,14 +69,14 @@ class TestBuildingItFromAMap:
 
     def test_the_index_matches_the_mesh_that_was_staged(self):
         built = collision.from_geometry(_two_walls())
-        shape = built.world.shapes[int(built.world.collider_shape[built.body])]
+        shape = built.body.proxy.shape
         assert len(built.surfaces) == len(np.asarray(shape.indices).reshape((-1, 3)))
 
 
 class TestWhatASurfaceAHitMet:
 
     def _cast(self, built, origin, direction):
-        return raycast.raycast(built.world, origin, direction)
+        return built.physics.raycast(origin, direction)
 
     def test_a_hit_reports_the_surface_of_the_wall_it_met(self):
         built = collision.from_geometry(_two_walls())
@@ -75,12 +93,9 @@ class TestWhatASurfaceAHitMet:
     def test_a_hit_on_another_body_has_no_surface(self):
         """A staged combatant capsule is not part of the level."""
         built = collision.from_geometry(_two_walls())
-        shape = built.world.add_shape(model.Shape.sphere(radius=0.5))
-        other = built.world.add_body(model.Motion(type=model.KINEMATIC),
-                                     collider=model.Collider(shape=shape),
-                                     position=(1.0, 0.0, 0.0))
+        other = built.physics.add_kinematic(None, Proxy.sphere(0.5), translation=(1.0, 0.0, 0.0))
         hit = self._cast(built, (0, 0, 0), (1, 0, 0))
-        assert hit.body == other
+        assert hit.body is other
         assert built.style_at(hit) is None
 
     def test_nothing_hit_has_no_surface(self):
@@ -90,23 +105,26 @@ class TestWhatASurfaceAHitMet:
 
 class TestTheRecordItself:
 
-    def test_it_reports_no_surface_for_a_triangle_outside_the_mesh(self):
-        world = PhysicsWorld()
-        built = collision.MapCollision(
-            world=world, body=0,
+    def record(self):
+        physics = collision.standalone()
+        body = physics.add_static(None, Proxy.sphere(0.5))
+        return body, collision.MapCollision(
+            physics=physics, body=body,
             surfaces=SurfaceIndex(ends=np.array([2]),
                                   styles=(SurfaceStyle(name='stone'),)))
-        assert built.style_at(raycast.RayHit(
-            body=0, distance=1.0, point=np.zeros(3), normal=np.zeros(3),
-            triangle=9)) is None
+
+    def test_it_reports_no_surface_for_a_triangle_outside_the_mesh(self):
+        body, built = self.record()
+        assert built.style_at(Hit(body=body, point=np.zeros(3), normal=np.zeros(3),
+                                  distance=1.0, triangle=9)) is None
+
+    def test_a_triangle_inside_the_mesh_names_its_surface(self):
+        body, built = self.record()
+        assert built.style_at(Hit(body=body, point=np.zeros(3), normal=np.zeros(3),
+                                  distance=1.0, triangle=1)).name == 'stone'
 
     def test_a_shape_with_no_triangles_has_no_surface(self):
         """A sphere is a surface without parts; there is nothing to name."""
-        world = PhysicsWorld()
-        built = collision.MapCollision(
-            world=world, body=0,
-            surfaces=SurfaceIndex(ends=np.array([2]),
-                                  styles=(SurfaceStyle(name='stone'),)))
-        assert built.style_at(raycast.RayHit(
-            body=0, distance=1.0, point=np.zeros(3), normal=np.zeros(3),
-            triangle=raycast.NO_TRIANGLE)) is None
+        body, built = self.record()
+        assert built.style_at(Hit(body=body, point=np.zeros(3), normal=np.zeros(3),
+                                  distance=1.0, triangle=raycast.NO_TRIANGLE)) is None

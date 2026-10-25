@@ -10,23 +10,16 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from omi_physics import model
-from omi_physics.world import PhysicsWorld
 
+from physicsupport import quad, world
 from twig_bb import arena, blast, projectiles, weapons
-
-
-def world():
-    return PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
 
 
 def wall(w, x, extent=30.0):
     e = extent
     points = np.array([(x, -e, -e), (x, e, -e), (x, e, e), (x, -e, e)], dtype='d')
     indices = np.array([(0, 1, 2), (0, 2, 3)], dtype='i')
-    shape = w.add_shape(model.Shape.trimesh(points, indices))
-    return w.add_body(model.Motion(type=model.STATIC),
-                      collider=model.Collider(shape=shape), position=(0, 0, 0))
+    return quad(w, points, indices)
 
 
 def match(*places):
@@ -162,17 +155,14 @@ class TestCover:
         found = match(*[(50.0 + index, 0.0, 0.0) for index in range(20)])
         casts = []
         w = world()
-        original = blast.raycast.line_of_sight
+        original = w.line_of_sight
 
         def counted(*args, **named):
             casts.append(args)
             return original(*args, **named)
 
-        blast.raycast.line_of_sight = counted
-        try:
-            blast.burst(w, found, point=(0, 0.9, 0), kind=rocket, by='player')
-        finally:
-            blast.raycast.line_of_sight = original
+        w.line_of_sight = counted
+        blast.burst(w, found, point=(0, 0.9, 0), kind=rocket, by='player')
         assert len(casts) == 1              # the player, who is standing in it
 
 

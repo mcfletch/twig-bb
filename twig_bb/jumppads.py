@@ -19,7 +19,8 @@ Three behaviours are easy to get wrong and are each pinned by a test:
   planes (``§5.4``–``§5.6``), so a tight test misses pads that work in the
   original.
 
-Contacts come from the physics world's own trigger system, and are evaluated
+Each volume is a trigger in the game's physics, and a contact is the player's
+box overlapping one, asked in the same call (:meth:`PushSystem.update`) and so
 after the frame's movement (``§7.6``); a player in a noclip movement mode
 generates none at all (``§7.8``).
 """
@@ -33,9 +34,11 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from omi_physics import model
-from omi_physics.world import PhysicsWorld
+from OpenGLContext.physics.body import Body
+from OpenGLContext.physics.proxy import Proxy
+from OpenGLContext.physics.service import Physics
 
+from . import collision
 from .entities import Entity
 from .worldgeometry import SCENE_SCALE, to_scene_directions, to_scene_points
 
@@ -330,73 +333,61 @@ def push_volumes(source: Any, scene_gravity: Optional[float] = None
 class PushSystem:
     """Runs push volumes as physics triggers against a player-sized box.
 
-    A sensor-only world holds one trigger body per volume and one kinematic
-    body standing in for the player, placed each frame where the player is.
-    A kinematic body enters triggers and is never moved by the world, so the
-    stand-in is exactly where it was put.
+    One trigger body per volume is added to the physics.  Each frame the
+    player's box is placed where the player is and asked which triggers it is
+    in; nothing is stepped, so the answer is for the position given.
     """
 
     def __init__(self, volumes: Sequence[PushVolume],
-                 player_size: tuple[float, float, float] = PLAYER_BOX) -> None:
+                 player_size: tuple[float, float, float] = PLAYER_BOX,
+                 physics: Optional[Physics] = None) -> None:
         self.volumes = list(volumes)
-        self._events: dict[int, str] = {}
         self._fired: dict[int, float] = {}
         self._removed: set = set()
         self._time = 0.0
-        self.world = PhysicsWorld(gravity=model.Gravity(gravity=0.0),
-                                  sleep_enabled=False)
-        self._body_volume: dict[int, int] = {}
+        #: The physics the volumes are in; a service of its own where none was given.
+        self.physics = physics if physics is not None else collision.standalone()
+        self._body_volume: dict[Body, int] = {}
         for index, volume in enumerate(self.volumes):
             low, high = volume.scene_box()
-            shape = self.world.add_shape(model.Shape.box(tuple(high - low)))
-            body = self.world.add_body(
-                motion=model.Motion(type=model.STATIC),
-                trigger=model.Trigger(shape=shape),
-                position=tuple((low + high) * 0.5))
+            body = self.physics.add_trigger(None, Proxy.box(tuple(high - low)),
+                                            translation=tuple((low + high) * 0.5))
             self._body_volume[body] = index
         size = to_scene_directions(np.array([player_size]))[0] * SCENE_SCALE
-        player_shape = self.world.add_shape(model.Shape.box(tuple(np.abs(size))))
         # §5.6: the test is box-against-box, so the proxy is a box even though
         # the avatar itself is a capsule.
-        self.player = self.world.add_body(
-            motion=model.Motion(type=model.KINEMATIC),
-            collider=model.Collider(shape=player_shape))
-        self.world.add_trigger_listener(self._on_trigger)
+        self._player = Proxy.box(tuple(np.abs(size)))
 
-    def _on_trigger(self, event: str, trigger_body: int, other_body: int) -> None:
-        """Record an overlap event for the volume behind ``trigger_body``."""
-        if other_body != self.player:
-            return
-        index = self._body_volume.get(trigger_body)
-        if index is not None:
-            self._events[index] = event
+    def close(self) -> None:
+        """Take the volumes out of the physics."""
+        for body in self._body_volume:
+            body.remove()
+        self._body_volume.clear()
 
     def update(self, dt: float, position: Any,
                noclip: bool = False) -> Optional[np.ndarray]:
-        """Step the sensors and return the velocity to assign, or None.
+        """The velocity to assign, or None.
 
         ``position`` is the player's scene-space centre, already moved for this
         frame: ``§7.6`` evaluates contacts after movement is resolved, so a
-        caller that steps this first would ask where the player was last frame.
+        caller that asked this first would ask where the player was last frame.
         ``§7.8``: a noclip player generates no contacts at all.
         """
         self._time += dt
-        if noclip:
-            self._events.clear()
+        if noclip or not self._body_volume:
             return None
-        self._events.clear()
-        self.world.place_body(self.player, position=position)
-        self.world.step(dt)
-        return self._resolve()
+        inside = self.physics.overlap(self._player, position, triggers=True)
+        return self._resolve(sorted(self._body_volume[body] for body in inside
+                                    if body in self._body_volume))
 
-    def _resolve(self) -> Optional[np.ndarray]:
-        """The velocity of the last volume that fired this frame, if any.
+    def _resolve(self, inside: Sequence[int]) -> Optional[np.ndarray]:
+        """The velocity of the last volume among ``inside`` that fires this frame, if any.
 
         ``§2.5``: overlapping volumes do not sum, and the one applied last in a
         frame wins.
         """
         chosen: Optional[np.ndarray] = None
-        for index, _event in sorted(self._events.items()):
+        for index in inside:
             if index in self._removed:
                 continue
             volume = self.volumes[index]

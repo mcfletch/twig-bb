@@ -60,7 +60,7 @@ class Rules:
     """A match being played: the opponents, what is in the air, and the map's hazards.
 
     Built once per match and advanced once per frame.  It writes to the arena
-    and reads the physics world; it holds no scenegraph, no HUD and no clock.
+    and reads the physics service; it holds no scenegraph, no HUD and no clock.
     """
 
     def __init__(self, arena: Any, minds: dict[str, Any], flight: Any,
@@ -117,7 +117,7 @@ class Rules:
         self.chance = (random.Random(seed) if seed is not None
                        else entropy.randomizer(SPAWN_STREAM))
 
-    def advance(self, world: Any, dt: float, weapon: Any,
+    def advance(self, physics: Any, dt: float, weapon: Any,
                 seed: Optional[int] = None,
                 surfaces: Optional[Any] = None) -> Tick:
         """Play one tick; returns what happened.
@@ -135,16 +135,16 @@ class Rules:
         """
         step = max(0.0, float(dt))
         if self.walking is None:
-            self.walking = walkers.Walkers(world, self._capabilities(),
+            self.walking = walkers.Walkers(physics, self._capabilities(),
                                            gravity=self.gravity)
         if weapon is not None:
             # Built here rather than inside, so what the bots reasoned with is
             # the same thing the drawing asks afterwards.
             self.rooms = game.CombatantRooms(self.visibility, self.arena)
-            game.step_bots(world, self.arena, self.minds, step, weapon,
+            game.step_bots(physics, self.arena, self.minds, step, weapon,
                            seed=seed, surfaces=surfaces, flight=self.flight,
                            walking=self.walking, rooms=self.rooms)
-        game.step_projectiles(world, self.arena, self.flight, step)
+        game.step_projectiles(physics, self.arena, self.flight, step)
         # Before the hazards, so a medikit taken in the same tick as a bite of
         # lava is health the player had when it bit rather than health they
         # never got.

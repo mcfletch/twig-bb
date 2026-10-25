@@ -39,7 +39,6 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from omi_physics import raycast
 
 from . import combat
 
@@ -87,7 +86,7 @@ def falloff(distance: float, radius: float, exponent: float = 1.0) -> float:
     return float(share ** max(1e-6, float(exponent)))
 
 
-def burst(world: Any, arena: Any, point: Sequence[float], kind: Any,
+def burst(physics: Any, arena: Any, point: Sequence[float], kind: Any,
           by: str = '', direct: str = '') -> list[Splash]:
     """Detonate at ``point``; hurt and shove everybody who can see it.
 
@@ -106,7 +105,7 @@ def burst(world: Any, arena: Any, point: Sequence[float], kind: Any,
     centre = np.asarray(point, dtype='d')
     done: list[Splash] = []
     for id, chest, distance in _candidates(arena, centre, radius, direct):
-        if not raycast.line_of_sight(world, centre, chest):
+        if not combat.sight_is_clear(physics, centre, chest):
             continue
         done.append(_caught(arena, kind, id, centre, chest, distance, by))
     return done
@@ -169,7 +168,7 @@ def _away(centre: np.ndarray, chest: np.ndarray) -> np.ndarray:
     return away / length
 
 
-def answer(world: Any, arena: Any, table: Any,
+def answer(physics: Any, arena: Any, table: Any,
            detonations: Sequence[Any]) -> list[Splash]:
     """Burst for each of ``detonations``; returns everything they did.
 
@@ -189,7 +188,7 @@ def answer(world: Any, arena: Any, table: Any,
             log.warning('nothing in the table is a %r; its burst is skipped',
                         gone.kind)
             continue
-        done.extend(burst(world, arena, gone.point, kind, by=gone.by,
+        done.extend(burst(physics, arena, gone.point, kind, by=gone.by,
                           direct=gone.target))
     return done
 

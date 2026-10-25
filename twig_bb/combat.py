@@ -4,16 +4,18 @@ A shot is a **ray cast**, not a projectile: the trace leaves the muzzle and
 whatever it meets first is what was hit. That is what a bullet is in this genre
 and it is what makes a shot feel instant.
 
-The ray cast itself is [omi_physics](../../omi_physics/)'s, because "what does
+The ray cast itself is the physics service's
+(:meth:`~OpenGLContext.physics.service.Physics.raycast`), because "what does
 this line meet" is a question a rigid-body world should be able to answer and
 because a bot asks the same one about line of sight. What is here is only the
 *rules*: how many traces a trigger pull sends, how wide the cone is, what a hit
 takes off, and that a shooter does not shoot themselves.
 
-**Combatants are put in the world as capsules.** A shot has to be able to meet a
-body, and the body a character controller already has is a capsule — so the
-same shape a bot walks in is the shape it is shot in, and there is no second
-idea of where somebody is to fall out of step with the first.
+**Combatants are bodies in the world.** A shot has to be able to meet a body,
+and the body a walker has is a capsule, so the same shape a bot walks in is
+the shape it is shot in, and there is no second idea of where somebody is to
+fall out of step with the first.  :mod:`twig_bb.hitboxes` says which body is
+whose.
 """
 
 from __future__ import annotations
@@ -21,7 +23,6 @@ from __future__ import annotations
 import logging
 import math
 import random
-import weakref
 from dataclasses import dataclass
 from typing import Any, Optional
 from collections.abc import Sequence
@@ -29,16 +30,14 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import ArrayLike
 
-from omi_physics import model, raycast
-
 from OpenGLContext import entropy
 
-from . import avatar
+from . import avatar, hitboxes
 
 log = logging.getLogger(__name__)
 
 __all__ = ['Hit', 'NOBODY', 'SCATTER_STREAM', 'aim_at', 'can_see', 'fire',
-           'stage', 'unstage', 'who_is_at']
+           'sight_is_clear', 'stage', 'who_is_at']
 
 #: The session stream a shot's scatter is drawn from when the caller pins no
 #: seed of its own.  Named, so that a weapon spreading has no effect on where a
@@ -68,11 +67,6 @@ BODY_RADIUS = avatar.RADIUS
 #: How far above the feet a combatant looks from, in metres.  The eyes rather
 #: than the middle: a knee-high ledge between two players does not blind them.
 EYE_HEIGHT = avatar.EYE_HEIGHT
-
-#: The capsule pool for each physics world; see :class:`_Capsules`.  Weak, so
-#: a map that has been unloaded takes its pool with it.
-_POOLS: "weakref.WeakKeyDictionary[Any, Any]" = weakref.WeakKeyDictionary()
-
 
 @dataclass(frozen=True)
 class Hit:
@@ -108,7 +102,7 @@ class Hit:
         return bool(self.target)
 
 
-def fire(world: Any, arena: Any, shooter: str, weapon: Any,
+def fire(physics: Any, arena: Any, shooter: str, weapon: Any,
          origin: Sequence[float], direction: Sequence[float],
          spread: float = 0.0, seed: Optional[int] = None,
          surfaces: Optional[Any] = None) -> list[Hit]:
@@ -144,17 +138,16 @@ def fire(world: Any, arena: Any, shooter: str, weapon: Any,
     if heading is None:
         return []
     arena.fired(shooter, weapon.key, origin=start, direction=heading)
-    bodies = stage(world, arena, without=shooter)
+    bodies = stage(physics, arena, without=shooter)
     scatter = (random.Random(seed) if seed is not None
                else entropy.randomizer(SCATTER_STREAM))
     landed: list[Hit] = []
     for _pellet in range(max(1, int(weapon.pellets))):
         trace = _scattered(heading, spread, scatter) if spread > 0.0 else heading
-        found = raycast.raycast(world, start, trace, max_distance=TRACE_RANGE)
+        found = physics.raycast(start, trace, TRACE_RANGE, skip=bodies.ignore)
         if found is None:
             continue
         landed.append(_landed(arena, bodies, shooter, weapon, found, surfaces))
-    unstage(world, bodies)
     return landed
 
 
@@ -164,7 +157,7 @@ def _landed(arena: Any, bodies: dict, shooter: str, weapon: Any, found: Any,
 
     A body staged for this shot is a person and everything else is the level,
     which is why the staging table answers the whole question: nothing has to
-    ask the physics world what kind of thing it just reported.
+    ask the physics what kind of thing it just reported.
 
     **How far it flew is what decides what it costs**, through the weapon's own
     :meth:`~twig_bb.weapons.Weapon.damage_at`.  Measured here rather than
@@ -189,7 +182,7 @@ def _landed(arena: Any, bodies: dict, shooter: str, weapon: Any, found: Any,
                normal=found.normal, damage=taken, surface=style)
 
 
-def who_is_at(world: Any, arena: Any, looker: str, origin: ArrayLike,
+def who_is_at(physics: Any, arena: Any, looker: str, origin: ArrayLike,
               direction: ArrayLike,
               reach: float = TRACE_RANGE) -> str:
     """Who a shot from here would hit, or :data:`NOBODY`.
@@ -209,15 +202,12 @@ def who_is_at(world: Any, arena: Any, looker: str, origin: ArrayLike,
     heading = _unit(np.asarray(direction, dtype='d'))
     if heading is None:
         return NOBODY
-    bodies = stage(world, arena, without=looker)
-    try:
-        found = raycast.raycast(world, start, heading, max_distance=reach)
-    finally:
-        unstage(world, bodies)
+    bodies = stage(physics, arena, without=looker)
+    found = physics.raycast(start, heading, reach, skip=bodies.ignore)
     return NOBODY if found is None else bodies.get(found.body, NOBODY)
 
 
-def can_see(world: Any, arena: Any, looker: str, target: str, seen: Optional[dict] = None) -> bool:
+def can_see(physics: Any, arena: Any, looker: str, target: str, seen: Optional[dict] = None) -> bool:
     """Whether ``looker`` has an unobstructed view of ``target``.
 
     Eyes to eyes.  The dead cannot be seen, which is what stops a bot aiming at
@@ -236,7 +226,7 @@ def can_see(world: Any, arena: Any, looker: str, target: str, seen: Optional[dic
         found = seen.get(key)
         if found is not None:
             return found
-    answer = raycast.line_of_sight(world, _eye(from_one), _eye(to_other))
+    answer = sight_is_clear(physics, _eye(from_one), _eye(to_other))
     if seen is not None:
         seen[key] = answer
     return answer
@@ -251,7 +241,7 @@ def aim_at(arena: Any, shooter: str, target: str) -> Optional[np.ndarray]:
     return _unit(_eye(to_other) - _eye(from_one))
 
 
-def visible_targets(world: Any, arena: Any, looker: str,
+def visible_targets(physics: Any, arena: Any, looker: str,
                     within: Optional[float] = None,
                     facing: Optional[ArrayLike] = None,
                     cone: Optional[float] = None,
@@ -297,19 +287,18 @@ def visible_targets(world: Any, arena: Any, looker: str,
         # other there is a wall, and the cast has nothing to find.
         if rooms is not None and not rooms.may_see(looker, other):
             continue
-        if can_see(world, arena, looker, other, seen=seen):
+        if can_see(physics, arena, looker, other, seen=seen):
             found.append((math.sqrt(gap), other))
     return [other for _distance, other in sorted(found)]
 
 
-# -- putting people in the world ---------------------------------------------
+# -- people in the world -----------------------------------------------------
 
-def stage(world: Any, arena: Any, without: str = NOBODY) -> dict:
-    """Add a capsule for every living combatant; return ``{body: id}``.
+def stage(physics: Any, arena: Any, without: str = NOBODY) -> hitboxes.Staged:
+    """The body of every living combatant, as ``{body: id}``.
 
-    Added for the query and taken away again by :func:`unstage`, so the
-    physics world stays what it is between frames — the map's collision
-    geometry — and a trace never meets a body left behind by an earlier shot.
+    The result's ``ignore`` lists the bodies a cast made for this purpose
+    passes through: the dead, and anybody left out.
 
     ``without`` leaves somebody out rather than having the ray cast skip them,
     which is what a hitscan shot does with its shooter: their capsule is
@@ -318,92 +307,17 @@ def stage(world: Any, arena: Any, without: str = NOBODY) -> dict:
     the opposite — everybody staged, and its owner skipped only until it has
     cleared them — so this is a parameter rather than a rule.
     """
-    pool = _capsules(world)
-    bodies = {}
-    for id in arena.ids():
-        if id == without:
-            continue
-        one = arena.combatant(id)
-        if one is None or not one.alive:
-            continue
-        bodies[pool.take(world, one.position)] = id
-    return bodies
+    return hitboxes.staged(physics, arena, without)
 
 
-class _Capsules:
-    """Reusable capsule bodies for staging combatants in one physics world.
+def sight_is_clear(physics: Any, start: ArrayLike, end: ArrayLike) -> bool:
+    """Whether the level leaves a clear line from ``start`` to ``end``.
 
-    **A pool rather than a body per shot.**  A world's arrays are columnar and
-    index-addressed, so nothing can be *removed* from one — removing a body
-    would renumber every body after it, and something else is holding those
-    numbers.  Adding a fresh capsule per shot therefore grows the world for
-    the length of the match, and every ray cast walks every body in it: a
-    firefight in the tenth minute would cast more slowly than one in the
-    first, for no reason a player could see.
-
-    One shape serves them all, because every combatant is the same capsule.
+    People are bodies in the physics and do not block it: a bot sees a
+    target through another bot.
     """
-
-    def __init__(self, world: Any) -> None:
-        middle = max(BODY_HEIGHT - 2 * BODY_RADIUS, 1e-3)
-        self.shape = world.add_shape(model.Shape.capsule(height=middle,
-                                                         radius=BODY_RADIUS))
-        self.bodies: list[int] = []
-        #: How many of them are staged right now.
-        self.taken = 0
-
-    def take(self, world: Any, feet: np.ndarray) -> int:
-        """A capsule standing at ``feet``; returns its body index.
-
-        Grown only when a match has more combatants alive at once than it has
-        ever had before, so the pool settles at the size of the biggest fight.
-        """
-        if self.taken >= len(self.bodies):
-            self.bodies.append(world.add_body(
-                model.Motion(type=model.KINEMATIC),
-                collider=model.Collider(shape=self.shape)))
-        body = self.bodies[self.taken]
-        self.taken += 1
-        centre = (np.asarray(feet, dtype='d')
-                  + np.array([0.0, BODY_HEIGHT * 0.5, 0.0]))
-        world.collider_shape[body] = self.shape
-        # Through the world rather than into its position array: a body's own
-        # bounding box is what a ray is rejected against, and a box left where
-        # the capsule used to be answers about where somebody used to be.
-        world.place_body(body, position=centre)
-        return body
-
-    def release(self, world: Any) -> None:
-        """Switch every staged capsule back off and hand them all back."""
-        for body in self.bodies[:self.taken]:
-            world.collider_shape[body] = -1
-        self.taken = 0
-
-
-def _capsules(world: Any) -> _Capsules:
-    """The capsule pool for one world, made on first use.
-
-    Kept against the world rather than in a module-level table so it goes when
-    the world does and two maps never share one -- the same rule the ray
-    caster's own mesh cache follows.
-    """
-    pool = _POOLS.get(world)
-    if pool is None:
-        pool = _POOLS[world] = _Capsules(world)
-    return pool
-
-
-def unstage(world: Any, bodies: dict) -> None:  # noqa: ARG001 taken so stage and unstage read as a pair; see the docstring
-    """Take the staged capsules back out of the world, ready to be used again.
-
-    By dropping their colliders rather than by removing the bodies: see
-    :class:`_Capsules` for why a world cannot have anything taken out of it,
-    and why that makes reuse the only way to keep it from growing.
-
-    ``bodies`` is what :func:`stage` returned, and is accepted so the two read
-    as a pair even though the pool is what knows which are staged.
-    """
-    _capsules(world).release(world)
+    return bool(physics.line_of_sight(start, end,
+                                      skip=hitboxes.Hitboxes.of(physics).everybody()))
 
 
 def _eye(one: Any) -> np.ndarray:

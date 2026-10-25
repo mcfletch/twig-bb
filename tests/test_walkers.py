@@ -12,11 +12,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from omi_physics import model
 from omi_physics.character import CharacterCapabilities
-from omi_physics.world import PhysicsWorld
+from physicsupport import slab, world
 
-from twig_bb import avatar, walkers
+from twig_bb import arena, avatar, combat, hitboxes, walkers, weapons
 
 
 def capabilities():
@@ -26,25 +25,6 @@ def capabilities():
                                  crouchHeight=avatar.HEIGHT * 0.5,
                                  eyeHeight=avatar.EYE_HEIGHT,
                                  stepHeight=0.45, walkSpeed=3.6)
-
-
-def world():
-    return PhysicsWorld(gravity=model.Gravity(gravity=9.81, direction=(0, -1, 0)))
-
-
-def slab(w, low, high):
-    """A solid box of the given corners, as two triangles per face."""
-    low, high = np.asarray(low, dtype='d'), np.asarray(high, dtype='d')
-    points = np.array([[low[0], low[1], low[2]], [high[0], low[1], low[2]],
-                       [high[0], low[1], high[2]], [low[0], low[1], high[2]],
-                       [low[0], high[1], low[2]], [high[0], high[1], low[2]],
-                       [high[0], high[1], high[2]], [low[0], high[1], high[2]]],
-                      dtype='d')
-    faces = [(0, 1, 2), (0, 2, 3), (4, 6, 5), (4, 7, 6), (0, 4, 5), (0, 5, 1),
-             (1, 5, 6), (1, 6, 2), (2, 6, 7), (2, 7, 3), (3, 7, 4), (3, 4, 0)]
-    shape = w.add_shape(model.Shape.trimesh(points, np.array(faces, dtype='i')))
-    return w.add_body(model.Motion(type=model.STATIC),
-                      collider=model.Collider(shape=shape), position=(0, 0, 0))
 
 
 def floor(w, y=0.0, reach=40.0):
@@ -204,3 +184,74 @@ class TestWhatItReportsToTheOverlay:
         group = made(floor(world()))
         group.place('bot1', (0.0, 0.0, 0.0))
         assert group.describe() == {'walkers': 1, 'stuck': 0}
+
+
+class TestBeingAPersonInThePhysics:
+    """A walker is a character of the physics, and so a body a shot meets."""
+
+    def test_a_walker_is_the_body_a_shot_meets(self):
+        physics = floor(world())
+        group = made(physics)
+        group.place('bot1', (6.0, 0.0, 0.0))
+        match = arena.Arena(weapons=weapons.default_table())
+        match.add('player', position=(0.0, 0.0, 0.0))
+        match.add('bot1', position=(6.0, 0.0, 0.0), bot=True)
+        assert hitboxes.Hitboxes.of(physics).stage(match, without='player') == {
+            physics.characters[0].body: 'bot1'}
+        hits = combat.fire(physics, match, 'player', weapons.default_table().by_key('rifle'),
+                           origin=(0, 1.0, 0), direction=(1, 0, 0))
+        assert [hit.target for hit in hits] == ['bot1']
+
+    def test_a_walker_forgotten_is_a_capsule_again(self):
+        physics = floor(world())
+        group = made(physics)
+        group.place('bot1', (6.0, 0.0, 0.0))
+        group.forget('bot1')
+        match = arena.Arena(weapons=weapons.default_table())
+        match.add('bot1', position=(6.0, 0.0, 0.0), bot=True)
+        [body] = hitboxes.Hitboxes.of(physics).stage(match)
+        assert physics.characters == ()
+        assert body.kind == 'kinematic'
+
+    def test_clearing_takes_every_walker_out_of_the_physics(self):
+        physics = floor(world())
+        group = made(physics)
+        group.place('bot1', (0.0, 0.0, 0.0))
+        group.place('bot2', (5.0, 0.0, 0.0))
+        group.clear()
+        assert len(group) == 0 and physics.characters == ()
+
+    def test_the_physics_frame_does_not_step_a_walker(self):
+        """The rules step it, with their own clock, in the same call that reads it."""
+        physics = floor(world())
+        group = made(physics)
+        group.place('bot1', (0.0, 0.0, 0.0))
+        group.of('bot1').set_move((1.0, 0.0, 0.0))
+        before = group.of('bot1').base().copy()
+        for _ in range(30):
+            physics.frame(1.0 / 60.0)
+        assert group.of('bot1').base() == pytest.approx(before)
+
+
+class TestTheBodyTheWorldSees:
+
+    def test_the_first_step_moves_the_body_a_shot_meets(self):
+        """The body is made by the step that asks for it, and that step moves it too."""
+        physics = floor(world())
+        group = made(physics)
+        group.walk('bot1', (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 0.5)
+        feet = group.of('bot1').base()
+        [walker] = physics.characters
+        hit = physics.raycast(feet + np.array([-3.0, 1.0, 0.0]), (1.0, 0.0, 0.0), 10.0)
+        assert hit is not None and hit.body is walker.body
+        assert hit.distance == pytest.approx(3.0 - avatar.RADIUS, abs=0.1)
+
+    def test_one_walker_is_stopped_by_another_standing_in_the_way(self):
+        group = made(floor(world()))
+        group.place('a', (0.0, 0.0, 0.0))
+        group.place('b', (3.0, 0.0, 0.0))
+        for _ in range(120):
+            group.walk('a', (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 1.0 / 60.0)
+            group.walk('b', (3.0, 0.0, 0.0), None, 1.0 / 60.0)
+        gap = group.of('b').base()[0] - group.of('a').base()[0]
+        assert avatar.RADIUS * 2 <= gap < 1.5

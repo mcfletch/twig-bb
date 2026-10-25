@@ -6,7 +6,7 @@ pass.  Making each one a rigid body would put a solver on something that never
 needs one, and would make a hundred rockets a hundred of everything.
 
 **Swept, never tunnelling.**  Each tick a projectile casts from where it *was*
-to where it wants to be, through :mod:`omi_physics.raycast`.  A rocket
+to where it wants to be, through the physics service's ray cast.  A rocket
 integrated position-by-position is a rocket that is on one side of a wall at
 900 units a second and on the other side a frame later, having touched nothing
 in between; the cast is what makes the wall real.
@@ -36,7 +36,6 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from omi_physics import raycast
 from vrml import field, node
 
 from . import combat
@@ -386,24 +385,20 @@ class Projectiles:
         self.live = 0
 
     # -- flying -----------------------------------------------------------
-    def step(self, world: Any, arena: Any, dt: float) -> list[Detonation]:
+    def step(self, physics: Any, arena: Any, dt: float) -> list[Detonation]:
         """Advance every projectile by ``dt``; returns what went off.
 
-        Combatants are staged into the world once for the whole batch rather
-        than once per projectile: a firefight's worth of rockets otherwise adds
-        and removes the same capsules a hundred times a tick.
+        Combatants are staged once for the whole batch rather than once per
+        projectile: a firefight's worth of rockets otherwise places the same
+        capsules a hundred times a tick.
         """
         if self.live <= 0 or dt <= 0.0:
             return []
-        bodies = combat.stage(world, arena)
-        try:
-            return self._advance(world, arena, float(dt), bodies)
-        finally:
-            combat.unstage(world, bodies)
+        return self._advance(physics, arena, float(dt), combat.stage(physics, arena))
 
-    def _advance(self, world: Any, arena: Any, dt: float,
-                 bodies: dict) -> list[Detonation]:
-        """One tick's flight, with the world already staged."""
+    def _advance(self, physics: Any, arena: Any, dt: float,
+                 bodies: Any) -> list[Detonation]:
+        """One tick's flight, with the combatants already staged."""
         self._fall(dt)
         self.age[:self.live] += dt
         # Whose capsule is whose, worked out once for the batch: every unarmed
@@ -415,7 +410,7 @@ class Projectiles:
         gone: list[Detonation] = []
         spent: list[int] = []
         for index in range(self.live):
-            if self._fly(world, arena, index, dt, staged, bodies, gone):
+            if self._fly(physics, arena, index, dt, staged, bodies, gone):
                 spent.append(index)
         self._bury(spent)
         # After the move, so this tick flew at the speed it started with and
@@ -460,8 +455,8 @@ class Projectiles:
         rows = np.nonzero(powered)[0]
         self.velocity[rows] *= (gained / speed[powered])[:, None]
 
-    def _fly(self, world: Any, arena: Any, index: int, dt: float, staged: dict,
-             bodies: dict, gone: list[Detonation]) -> bool:
+    def _fly(self, physics: Any, arena: Any, index: int, dt: float, staged: dict,
+             bodies: Any, gone: list[Detonation]) -> bool:
         """Move one projectile; returns whether it is finished with.
 
         The whole of the swept step: cast from here to where it wants to be,
@@ -475,9 +470,8 @@ class Projectiles:
         distance = float(np.linalg.norm(step))
         if distance < 1e-12:
             return False
-        found = raycast.raycast(world, start, step,
-                                max_distance=distance + float(kind.radius),
-                                skip=self._ignored(index, staged))
+        found = physics.raycast(start, step, distance + float(kind.radius),
+                                skip=self._ignored(index, staged, bodies))
         if found is None:
             self.position[index] = start + step
             self.travelled[index] += distance
@@ -493,17 +487,17 @@ class Projectiles:
         self._bounce(index, kind, found)
         return False
 
-    def _ignored(self, index: int, staged: dict) -> Sequence[int]:
+    def _ignored(self, index: int, staged: dict, bodies: Any) -> Sequence[Any]:
         """Bodies this projectile's cast passes through.
 
-        Its owner, and only until it has cleared them: a projectile leaves
-        from inside the person who fired it, and one that went on ignoring
-        them could never be bounced back into their own feet — which is the
-        move this genre is built on.
+        The people who are not combatants in play, and its owner until it has
+        cleared them: a projectile leaves from inside the person who fired it,
+        and one that went on ignoring them could never be bounced back into
+        their own feet, which is the move this genre is built on.
         """
         if self.armed[index]:
-            return ()
-        return staged.get(self._owners[int(self.owner[index])], ())
+            return bodies.ignore
+        return [*bodies.ignore, *staged.get(self._owners[int(self.owner[index])], ())]
 
     def _arm(self, index: int) -> None:
         """Notice that a projectile has cleared whoever fired it."""

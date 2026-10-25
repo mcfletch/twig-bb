@@ -28,10 +28,23 @@ def synthetic_map(tmp_path, lumps=None, name='ctf-test.bsp'):
     return str(path)
 
 
+def platform_in(physics, centre=(0, 1, 0)):
+    """A platform over a character of ``physics`` whose capsule centre is at ``centre``.
+
+    The character is stepped by whoever calls the platform's ``update``, as the
+    game's own is.
+    """
+    capabilities = viewer.character_capabilities()
+    character = physics.add_character(
+        capabilities=capabilities,
+        position=(centre[0], centre[1] - capabilities.standHeight * 0.5, centre[2]))
+    character.framed = False
+    return PhysicsViewPlatform.over(character)
+
+
 def walking_platform(tmp_path):
     loaded = maploader.load(synthetic_map(tmp_path))
-    return PhysicsViewPlatform(collision.from_map(loaded).world,
-                               viewer.character_capabilities(), position=(0, 1, 0))
+    return platform_in(collision.from_map(loaded).physics)
 
 
 class NullInput:
@@ -122,7 +135,7 @@ class HeadlessContext(ViewPlatformMixin):
     def getViewPort(self):
         return (800, 600)
 
-    physicsWorld = viewer.TwigContext.physicsWorld
+    walkingPhysics = viewer.TwigContext.walkingPhysics
 
     def getEventManager(self, kind):  # noqa: ARG002 a stand-in for `getEventManager`, keeping its signature
         return None
