@@ -20,12 +20,14 @@ from __future__ import annotations
 
 import logging
 import struct
+from types import ModuleType
 from typing import Any, Optional
 
 from PIL import Image
 
 log = logging.getLogger(__name__)
 
+_texture2ddecoder: Optional[ModuleType]
 try:
     import texture2ddecoder as _texture2ddecoder
 except ImportError:                 # the optional "crn" extra is not installed
