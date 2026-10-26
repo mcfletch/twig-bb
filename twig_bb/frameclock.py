@@ -39,9 +39,11 @@ class FrameClock:
     :func:`twig_bb.debug.player_provider`.
     """
 
-    #: The longest step the physics is ever given, in seconds.  Twenty frames a
-    #: second: far enough for a slow frame to stay continuous, short enough
-    #: that a character never crosses a wall inside one step.
+    #: The longest step the rules are ever given, in seconds, and the most
+    #: world time the physics frame steps the characters through in one frame
+    #: (:func:`twig_bb.collision.definition`).  Twenty frames a second: a slow
+    #: frame stays continuous, and no bot, timer or projectile is handed more
+    #: than a twentieth of a second at once.
     MAX_STEP = 0.05
 
     def __init__(self, maximum: float = MAX_STEP) -> None:

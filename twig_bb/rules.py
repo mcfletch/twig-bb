@@ -132,6 +132,10 @@ class Rules:
         tick rather than a frame late.  The respawns happen **before** the
         events are drained, so a death notice that has just stopped being true
         is taken down in the frame it stopped.
+
+        The bots are steered here and moved by the physics frame that follows
+        (:meth:`twig_bb.walkers.Walkers.steer`); a tick reads where the last
+        frame left them.
         """
         step = max(0.0, float(dt))
         if self.walking is None:

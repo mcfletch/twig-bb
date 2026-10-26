@@ -26,6 +26,7 @@ from viewersupport import (
     KeyEvent,
     NavStub,
     NullInput,
+    frame,
     look_once,
     platform_in,
     synthetic_map,
@@ -343,7 +344,7 @@ def test_the_look_keys_tilt_without_walking(tmp_path):
     start = np.array(nav.character.position, dtype='d')
     for _ in range(10):
         look_once(nav, '<up>')
-        nav.update(0.1)
+        frame(nav, 0.1)
     moved = np.array(nav.character.position, dtype='d') - start
     assert abs(moved[0]) < 1e-6 and abs(moved[2]) < 1e-6
 
@@ -844,7 +845,7 @@ def test_a_held_key_walks_the_character_through_the_declared_modes(tmp_path):
     context._recordInput(KeyEvent('w', 1))  # noqa: SLF001 a viewer method driven on a headless context
     for _ in range(10):
         context.updateNavigation(0.05)
-        nav.update(0.05)
+        frame(nav, 0.05)
     moved = np.array(nav.character.position, dtype='d') - start
     assert np.linalg.norm(moved[[0, 2]]) > 0.1
 
@@ -856,11 +857,11 @@ def test_releasing_the_key_stops_the_character(tmp_path):
     context.updateNavigation(0.05)
     context._recordInput(KeyEvent('w', 0))  # noqa: SLF001 a viewer method driven on a headless context
     context.updateNavigation(0.05)
-    nav.update(0.05)
+    frame(nav, 0.05)
     here = np.array(nav.character.position, dtype='d')
     for _ in range(10):
         context.updateNavigation(0.05)
-        nav.update(0.05)
+        frame(nav, 0.05)
     after = np.array(nav.character.position, dtype='d')
     assert np.linalg.norm((after - here)[[0, 2]]) < 1e-6
 
@@ -876,7 +877,7 @@ def test_walking_and_jumping_happen_in_the_same_frame(tmp_path):
     start = np.array(nav.character.position, dtype='d')
     context.updateNavigation(0.05)
     assert nav.character.vy > 0                  # jumped
-    nav.update(0.05)
+    frame(nav, 0.05)
     moved = np.array(nav.character.position, dtype='d') - start
     assert np.linalg.norm(moved[[0, 2]]) > 0     # and moved, in the same frame
 
@@ -1125,7 +1126,7 @@ def _swim_out(seconds=12.0, keys=('w', ' ')):
             viewer.apply_mode(platform, wanted)
             current = wanted
         current.update(dt, inputs, platform)
-        platform.update(dt)
+        frame(platform, dt)
     return platform
 
 
@@ -1447,12 +1448,12 @@ class TestCalledOutWhenTheMapStarts:
 
 # -- seating the player -------------------------------------------------------
 
-def test_the_player_is_seated_as_a_character_the_game_steps(tmp_path):
+def test_the_player_is_seated_as_a_character_the_physics_frame_steps(tmp_path):
     built = collision.from_map(maploader.load(synthetic_map(tmp_path)))
     nav = viewer.seat_player(built.physics, eye=(0.0, 1.5, 0.0), yaw=0.5, gravity=9.81)
     match = arena.Arena(weapons=weapons.default_table())
     match.add(game.PLAYER_ID, position=(0.0, 0.0, 0.0))
-    assert nav.managed.framed is False
+    assert nav.managed.framed is True
     assert nav.yaw == pytest.approx(0.5)
     # Bound onto the floor beneath the eye, which is the map's y=0.
     assert nav.camera_position() == pytest.approx((0.0, avatar.EYE_HEIGHT, 0.0), abs=0.05)
@@ -1460,10 +1461,10 @@ def test_the_player_is_seated_as_a_character_the_game_steps(tmp_path):
         nav.managed.body: game.PLAYER_ID}
 
 
-def test_the_player_seated_is_stepped_by_the_navigator_update(tmp_path):
+def test_the_player_seated_is_stepped_by_the_physics_frame(tmp_path):
     built = collision.from_map(maploader.load(synthetic_map(tmp_path)))
     nav = viewer.seat_player(built.physics, eye=(0.0, 1.5, 0.0), yaw=0.0, gravity=9.81)
     nav.set_move(forward=1.0)
     for _ in range(30):
-        nav.update(1.0 / 60.0)
+        frame(nav, 1.0 / 60.0)
     assert nav.camera_position()[2] < -0.5

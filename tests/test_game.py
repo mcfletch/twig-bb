@@ -68,10 +68,11 @@ def bodies(world):
 
 
 def drive(world, found, minds, gun, times=30, dt=0.1, walking=None, **named):
-    """Run the bots for a while, as a frame loop would."""
+    """Run the bots for a while, as a frame loop would: the rules, then the physics frame."""
     walking = bodies(world) if walking is None else walking
     for _ in range(times):
         game.step_bots(world, found, minds, dt, gun, walking=walking, **named)
+        world.frame(dt)
     return walking
 
 
@@ -243,6 +244,18 @@ class TestDrivingThem:
         drive(floor(), found, game.place_bots(found),
               weapons.default_table().by_key('rifle'), times=1)
         assert np.allclose(found.bots()[0].position, before)
+
+    def test_a_bot_killed_while_walking_stops_where_it_fell(self):
+        """Its body stays in the world until it comes back, standing still."""
+        found = started(bots=1, spawns=((0, 0, 0), (20, 0, 0)))
+        minds = game.place_bots(found, seed=1)
+        world, gun = floor(), weapons.default_table().by_key('rifle')
+        walking = drive(world, found, minds, gun, times=10)
+        found.damage('bot1', 500, by=game.PLAYER_ID)
+        drive(world, found, minds, gun, times=2, walking=walking)
+        fell = walking.of('bot1').base().copy()
+        drive(world, found, minds, gun, times=10, walking=walking)
+        assert walking.of('bot1').base() == pytest.approx(fell, abs=1e-6)
 
     def test_a_bot_does_not_walk_through_a_wall(self):
         """Not sliding along it — only not passing through it."""
@@ -922,6 +935,43 @@ class TestSayingHowSomebodyDied:
         assert self.line(target='bot1', by=game.PLAYER_ID) == 'You fragged Bot 1'
 
 
+class TestBodiesPlacedAfterThePhysicsFrame:
+    """A walking bot is drawn where its walker is drawn, between its last two steps."""
+
+    def walking(self):
+        found = started(bots=1, spawns=((0, 0, 0), (20, 0, 0)))
+        _group, bodies = game.bot_bodies(found)
+        world = floor()
+        walking = drive(world, found, game.place_bots(found, seed=1),
+                        weapons.default_table().by_key('rifle'), times=3, dt=1.0 / 90.0)
+        return found, bodies, walking
+
+    def test_a_living_bot_is_drawn_at_its_walkers_drawn_feet(self):
+        found, bodies, walking = self.walking()
+        game.place_walkers(found, bodies, walking)
+        drawn = walking.drawn('bot1')
+        assert tuple(bodies['bot1'].translation) == pytest.approx(tuple(drawn))
+
+    def test_a_bot_out_of_sight_stays_parked(self):
+        found, bodies, walking = self.walking()
+        bodies['bot1'].translation = game.OFFSTAGE
+        game.place_walkers(found, bodies, walking)
+        assert tuple(bodies['bot1'].translation) == game.OFFSTAGE
+
+    def test_a_dead_bot_is_left_where_the_rules_put_it(self):
+        found, bodies, walking = self.walking()
+        found.damage('bot1', 500, by=game.PLAYER_ID)
+        bodies['bot1'].translation = (1.0, 2.0, 3.0)
+        game.place_walkers(found, bodies, walking)
+        assert tuple(bodies['bot1'].translation) == (1.0, 2.0, 3.0)
+
+    def test_without_walkers_nothing_is_moved(self):
+        found, bodies, _walking = self.walking()
+        bodies['bot1'].translation = (1.0, 2.0, 3.0)
+        game.place_walkers(found, bodies, None)
+        assert tuple(bodies['bot1'].translation) == (1.0, 2.0, 3.0)
+
+
 class TestBodiesDrawnAsFigures:
     """A bot drawn as a character rather than as a capsule.
 
@@ -1127,7 +1177,7 @@ class TestWhereABodyLooks:
         found, one = self._bot()
         game._apply(None, found, one, bots.Command(id='bot1',  # noqa: SLF001 one bot command applied alone, without a whole tick
                                                    aim=np.array([1.0, 0.0, 0.0])),
-                    None, 0.1, 0, None, None, None)
+                    None, 0, None, None, None)
         assert np.allclose(one.facing, (1.0, 0.0, 0.0))
 
     def test_nothing_in_view_lets_it_go(self):
@@ -1135,7 +1185,7 @@ class TestWhereABodyLooks:
         found, one = self._bot()
         one.facing = np.array([1.0, 0.0, 0.0])
         game._apply(None, found, one, bots.Command(id='bot1'),  # noqa: SLF001 one bot command applied alone, without a whole tick
-                    None, 0.1, 0, None, None, None)
+                    None, 0, None, None, None)
         assert not np.any(one.facing)
 
     def test_a_shot_is_held_long_enough_to_be_seen(self):

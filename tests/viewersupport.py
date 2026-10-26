@@ -31,15 +31,19 @@ def synthetic_map(tmp_path, lumps=None, name='ctf-test.bsp'):
 def platform_in(physics, centre=(0, 1, 0)):
     """A platform over a character of ``physics`` whose capsule centre is at ``centre``.
 
-    The character is stepped by whoever calls the platform's ``update``, as the
+    The character is stepped by the physics frame (:func:`frame`), as the
     game's own is.
     """
     capabilities = viewer.character_capabilities()
     character = physics.add_character(
         capabilities=capabilities,
         position=(centre[0], centre[1] - capabilities.standHeight * 0.5, centre[2]))
-    character.framed = False
     return PhysicsViewPlatform.over(character)
+
+
+def frame(nav, dt):
+    """Run the physics frame of ``nav``'s character for ``dt`` seconds, as the window does after ``OnIdle``."""
+    nav.managed.physics.frame(dt)
 
 
 def walking_platform(tmp_path):

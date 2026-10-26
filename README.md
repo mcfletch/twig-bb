@@ -230,20 +230,20 @@ camera mode, and a developer wants that plus a dozen things it never showed.
 **When the frame rate looks fine and the game does not, read the `Loop`
 section**, not the `Frame` one. The frame rate times the inside of a draw and
 publishes a median, so it cannot see a hitch that happens anywhere else — and
-in this game the *entire* update (physics, navigation, the match, the animated
-surfaces) runs from `OnIdle`, which is outside the draw. `loop fps` is
+in this game the *entire* update runs outside the draw: navigation, the match
+and the animated surfaces from `OnIdle`, and the characters' steps in the
+engine's `frame` phase after it. `loop fps` is
 wall-clock iterations per second, which is the rate your hands feel; when it
 sits far below `fps`, the phase rows underneath say where the time went and
 `last stall` names the worst one outright, as `match 54ms`.
 
 This game's update is subdivided so those rows mean something: `animate`,
-`weapons`, `liquids`, `navigation`, `character` and `match` nest inside the
+`weapons`, `liquids`, `navigation`, `pushes` and `match` nest inside the
 engine's `idle`, so they *divide* it rather than adding to it. Without them
-every stall reads as `idle`, which is true and useless — `OnIdle` is the whole
-game.
+every stall reads as `idle`, which is true and useless.
 
 The `Player` section says what that costs the world. The simulation's timestep
-is clamped at 50 ms so a slow frame cannot move a character through a wall,
+is clamped at 50 ms a frame, for the rules and for the characters' steps alike,
 which means a stalling game does not freeze — it runs in **slow motion**, and
 `behind` says so: `5% speed, 0.9s lost` is a world advancing at a twentieth of
 real time with almost a second of it discarded since the map loaded. To get the
@@ -877,11 +877,17 @@ from the floor it stands on reads as pasted onto the room.
 Physics and sound are the context's services, `context.physics` and
 `context.audio`. Nothing in the game is dynamic, so the physics is declared
 `inline` with no scenery colliders (`collision.definition()`): no worker thread
-starts, and its world steps in the frame hook at 10 steps a second, which only
-carries the walkers' bodies. The map is one static trimesh body. The player and
-each bot are `Character`s that `OnIdle` and the rules step with the game's own
-clock (`character.framed = False`), in the order input, navigation, push
-volumes, then the rules; the frame hook does not step them. A shot, a sight line
+starts, and its world steps in the frame hook at 60 steps a second
+(`collision.STEP_HZ`). The map is one static trimesh body. The player and each
+bot are `Character`s that the physics frame steps after `OnIdle`, once for each
+of the world's fixed steps, so a walk or a jump traces the same path at any
+frame rate. `OnIdle` reads the input, sets the player's move, fires the push
+volumes and runs the rules, which steer each bot's walker once a frame
+(`Walkers.steer`) and read back where its latest step left it. A frame hook
+added after the physics frame's places the camera and the bots' bodies where the
+frame draws them, between their last two steps. A character's steps in one
+frame are capped at 50 ms of world time, the same cap the rules' clock has
+(`FrameClock.MAX_STEP`). A shot, a sight line
 and a rocket's sweep are queries the physics answers in the call
 (`physics.raycast`, `physics.line_of_sight`), and a push volume is read with
 `physics.overlap(..., triggers=True)`. A shot passes through the shooter and the
@@ -889,7 +895,7 @@ dead; a sight line passes through everyone. Sounds are `context.audio.play`
 calls.
 
 Tests and tools use `collision.standalone()`, the same service with no context,
-which nothing steps.
+which steps when they call its `frame(dt)`.
 
 | Module | What it does |
 |---|---|
@@ -1769,6 +1775,16 @@ The only difference is the pace, which is slower than yours: a bot that could
 run exactly as fast as you can would be impossible to escape and dull to chase.
 Being blown about goes through the controller's own impulse, so a rocket at a
 bot's feet throws it exactly as a rocket at yours throws you.
+
+**Opponents walk through each other, and not through you.** Every bot's body is
+made in one pass group of the physics (`walkers.PASS_GROUP`), so two bots that
+meet head on in a corridor or a doorway one body wide pass each other rather
+than stand face to face for as long as their headings hold. You are in no group:
+a bot walking into you stops against you and slides off to whichever side it is
+leaning, and you cannot walk through a bot. A shot meets every bot's body
+whether or not another bot is standing in it. `tests/test_walkers.py`
+(`TestMeetingInANarrowPlace`) holds the corridor, the doorway and the player
+standing in the door.
 
 Every bot looks around at most ten times a second rather than every frame, and
 the ten are spread so a room full of them do not all look on the same one.

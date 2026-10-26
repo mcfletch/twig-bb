@@ -51,7 +51,7 @@ __all__ = ['BOT_SPEED', 'CombatantRooms', 'ItemRooms', 'PLAYER_ID',
            'bot_bodies',
            'heading_rotation',
            'item_bodies', 'item_look', 'messages', 'move_items',
-           'heading_quaternions', 'move_projectiles', 'place_bots',
+           'heading_quaternions', 'move_projectiles', 'place_bots', 'place_walkers',
            'projectile_bodies', 'shoot',
            'spawn_for', 'start_match', 'step_bots', 'step_projectiles']
 
@@ -236,7 +236,9 @@ def step_bots(physics: Any, match: arenamod.Arena,
     the player they are being shot at.
 
     ``walking`` is the :class:`~twig_bb.walkers.Walkers` that gives each of
-    them a body.  Without one a bot has no way to be moved at all and simply
+    them a body.  Each living bot's walker is steered here and moved by the
+    physics frame that follows; a dead bot's is stopped, so its body stands
+    where it fell.  Without one a bot has no way to be moved at all and simply
     stands and fights, which is what a match assembled without a physics world
     can honestly do.
     """
@@ -249,14 +251,16 @@ def step_bots(physics: Any, match: arenamod.Arena,
     for id, mind in minds.items():
         one = match.combatant(id)
         if one is None or not one.alive:
+            if walking is not None:
+                walking.stop(id)
             continue
         command = mind.think(physics, match, dt, seen=seen, rooms=rooms)
-        _apply(physics, match, one, command, weapon, dt, seed, surfaces,
+        _apply(physics, match, one, command, weapon, seed, surfaces,
                flight, walking)
 
 
 def _apply(physics: Any, match: arenamod.Arena, one: Any, command: Any,
-           weapon: Any, dt: float, seed: Optional[int],
+           weapon: Any, seed: Optional[int],
            surfaces: Optional[Any] = None,
            flight: Optional[Any] = None,
            walking: Optional[Any] = None) -> None:
@@ -273,7 +277,7 @@ def _apply(physics: Any, match: arenamod.Arena, one: Any, command: Any,
         # Every tick, whether or not it wanted to move: gravity, a slope and
         # whatever a burst threw it with do not wait for a decision.
         _shoved(match, one, walking)
-        one.position = walking.walk(one.id, one.position, command.move, dt)
+        one.position = walking.steer(one.id, one.position, command.move)
     if command.fired and command.aim is not None:
         chosen = _wanted(match, command, weapon)
         # A bot pays for its shots out of the loadout it carries, exactly as a
@@ -917,6 +921,27 @@ def move_bodies(match: arenamod.Arena, bodies: dict[str, Transform],
                 gaps[id] = float(np.linalg.norm(
                     np.asarray(one.position, dtype='d') - here))
         cast.pose(dt, mode=mode, distances=gaps)
+
+
+def place_walkers(match: arenamod.Arena, bodies: dict[str, Transform],
+                  walking: Optional[Any]) -> None:
+    """Put each living bot's body at its walker's drawn feet.
+
+    Called after the physics frame, which steps the walkers after ``OnIdle``:
+    :func:`move_bodies` places a body where the rules last read its walker,
+    and this moves it to where the frame draws the walker, between its last
+    two steps.  A body parked out of sight and a dead bot's body are left
+    where :func:`move_bodies` put them.
+    """
+    if walking is None:
+        return
+    for id, body in bodies.items():
+        one = match.combatant(id)
+        walker = walking.drawn(id)
+        if (one is None or not one.alive or walker is None
+                or tuple(body.translation) == OFFSTAGE):
+            continue
+        body.translation = tuple(float(value) for value in walker)
 
 
 def _wanted_facing(one: Any, walker: Any) -> Optional[tuple[float, ...]]:

@@ -31,6 +31,7 @@ from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.settings import PhysicsDefinition
 
+from .frameclock import FrameClock
 from .surfaces import SurfaceStyle
 from .worldgeometry import SurfaceIndex
 
@@ -45,10 +46,11 @@ __all__ = ['GRAVITY', 'STEP_HZ', 'MapCollision', 'definition', 'from_geometry', 
 #: something sane for anything simulated in it directly.
 GRAVITY = 9.81
 
-#: Steps a second of the physics world.  The walkers are stepped by the rules
-#: and the shots, sight lines and push volumes are queries, so what the step
-#: produces is only the events of the walkers' bodies.
-STEP_HZ = 10.0
+#: Steps a second of the physics world, and so of every character in it: the
+#: physics frame steps the player and the walkers once for each of the world's
+#: fixed steps, so a walk or a jump traces the same path at any frame rate.
+#: The shots, sight lines and push volumes are queries and take no steps.
+STEP_HZ = 60.0
 
 
 def definition() -> PhysicsDefinition:
@@ -57,10 +59,14 @@ def definition() -> PhysicsDefinition:
     Inline, so the world is stepped in the frame hook with no thread to order
     against; ``colliders='none'`` because the map is added by
     :func:`from_geometry` and nothing else in the scene is solid.  Nothing is
-    dynamic, so the world's step only carries the walkers' bodies and the push
-    volumes, and :data:`STEP_HZ` is as coarse as that needs.
+    dynamic, so the world's step carries the characters' stand-ins and the
+    push volumes, at the rate the characters walk at, :data:`STEP_HZ`.  A
+    frame takes at most :attr:`FrameClock.MAX_STEP` seconds of steps, the
+    longest step the rules' clock gives, so the characters and the rules lose
+    the same time to a slow frame.
     """
     return PhysicsDefinition(mode='inline', colliders='none', tickHz=STEP_HZ,
+                             maxCatchUp=FrameClock.MAX_STEP,
                              gravity=(0.0, -GRAVITY, 0.0))
 
 

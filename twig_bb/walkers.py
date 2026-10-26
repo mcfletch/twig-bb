@@ -16,9 +16,15 @@ frame rate into a shudder. :meth:`Walkers.place` goes through
 where a level's geometry is gets dug back out of it.
 
 Each walker is a :class:`~OpenGLContext.physics.character.Character` of the
-physics service, so a shot meets it as a body.  They are stepped here, with the
-rules' own step, and not by the service's frame: a bot's position is read in
-the same call that moves it.
+physics service, so a shot meets it as a body.  The rules *steer* a walker once
+a frame, from ``OnIdle``; the service's physics frame, which runs after
+``OnIdle``, steps it at the world's fixed rate with the latest steer, as it
+steps the player.  What the rules read back is where the latest step put it.
+
+Walkers walk through one another: each is made in the pass group
+:data:`PASS_GROUP`, so two bots meeting in a corridor one body wide pass rather
+than wedge.  The player's character is in no group, so the player blocks a
+walker and a walker blocks the player.
 
 The player's own capsule is *not* one of these. It is driven by a person
 through the navigation platform, and giving it a second owner here would be two
@@ -41,7 +47,10 @@ from . import hitboxes
 
 log = logging.getLogger(__name__)
 
-__all__ = ['Walkers']
+__all__ = ['PASS_GROUP', 'Walkers']
+
+#: The pass group every walker is made in, so the walkers walk through one another.
+PASS_GROUP = 'walkers'
 
 #: Which way is up, once.
 UP = np.array([0.0, 1.0, 0.0])
@@ -81,6 +90,11 @@ class Walkers:
         walker = self._walkers.get(id)
         return None if walker is None else walker.controller
 
+    def drawn(self, id: str) -> Optional[np.ndarray]:
+        """Where the frame draws ``id``'s feet, between its last two steps; None without a body."""
+        walker = self._walkers.get(id)
+        return None if walker is None else walker.drawn_position
+
     def place(self, id: str, feet: ArrayLike) -> CharacterController:
         """Put ``id`` in the world standing at ``feet``, out of any geometry.
 
@@ -106,8 +120,8 @@ class Walkers:
         lifted = np.asarray(feet, dtype='d')[:3] + UP * self.capabilities.stepHeight
         self.forget(id)
         walker = self.physics.add_character(
-            capabilities=self.capabilities, gravity=self.gravity, position=lifted)
-        walker.framed = False
+            capabilities=self.capabilities, gravity=self.gravity, position=lifted,
+            pass_group=PASS_GROUP)
         if not walker.teleport(lifted):    # pragma: no cover - no map does it
             # Somewhere with no clear space at all, which no level presents:
             # depenetration walks a capsule out of anything a map is made of.
@@ -130,9 +144,13 @@ class Walkers:
         for id in list(self._walkers):
             self.forget(id)
 
-    def walk(self, id: str, feet: ArrayLike,
-             heading: Optional[ArrayLike], dt: float) -> np.ndarray:
-        """Move ``id`` along ``heading`` for ``dt``; returns where they stand.
+    def steer(self, id: str, feet: ArrayLike,
+              heading: Optional[ArrayLike]) -> np.ndarray:
+        """Set ``id`` walking along ``heading``; returns where they stand now.
+
+        A body is placed at ``feet`` the first time ``id`` is steered.  The
+        physics frame moves them; what is returned is where the latest step
+        put them, before this steer has moved them at all.
 
         ``heading`` of None is standing still, which is *not* the same as not
         being stepped: gravity, a slope and whatever a burst threw them with
@@ -144,8 +162,23 @@ class Walkers:
         walker = self._walkers[id]
         walker.set_move(np.zeros(3) if heading is None
                         else np.asarray(heading, dtype='d'))
-        walker.update(max(0.0, float(dt)))
         return walker.position
+
+    def stop(self, id: str) -> None:
+        """Have ``id`` stand still from the next step; nothing if they have no body.
+
+        For somebody the rules no longer steer, such as a bot that has died:
+        the physics frame goes on stepping every walker, and without this one
+        would go on walking with the last heading it was given.
+        """
+        walker = self._walkers.get(id)
+        if walker is not None:
+            walker.set_move(np.zeros(3))
+
+    def halt(self) -> None:
+        """Have every walker stand still from the next step, while the rules are not run."""
+        for id in self._walkers:
+            self.stop(id)
 
     def shove(self, id: str, velocity: ArrayLike) -> bool:
         """Throw somebody, in metres per second; False if they have no body.

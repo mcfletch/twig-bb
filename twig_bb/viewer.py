@@ -529,13 +529,12 @@ def seat_player(physics: Any, eye: tuple[float, ...], yaw: float,
                 gravity: float) -> PhysicsViewPlatform:
     """The player's navigator: a character of ``physics`` looking from ``eye``.
 
-    The character is stepped by ``OnIdle`` between the movement keys and the
-    rules, with the game's own clock; the physics' frame would step it before
-    the keys of that frame were read.  Shots meet it as the player's body.
+    The physics frame steps the character after ``OnIdle``, once for each of
+    the world's fixed steps, with the move the movement keys set in
+    ``OnIdle``.  Shots meet it as the player's body.
     """
     character = physics.add_character(capabilities=character_capabilities(),
                                       gravity=gravity)
-    character.framed = False
     hitboxes.Hitboxes.of(physics).adopt(game.PLAYER_ID, character)
     navigator = PhysicsViewPlatform.over(character, yaw=yaw)
     navigator.bind_eye(eye)
@@ -1749,6 +1748,12 @@ class TwigContext(Context):
             if self.movementManager is None and self._free_manager is not None:
                 self._free_manager.bind(self)
                 self.movementManager = self._free_manager
+            # The physics frame goes on stepping the characters while the
+            # match is not run, so nobody may keep the move they last had.
+            if self._nav is not None:
+                self._nav.set_move()
+            if self.rules.walking is not None:
+                self.rules.walking.halt()
         self._walking = walking
         self.marks.walking(walking, mode=str(getattr(
             current_mode(self.contextDefinition), 'name', '')))
@@ -1782,6 +1787,10 @@ class TwigContext(Context):
         self.rules.gravity = gravity
         if renderoptions.env_flag_once(DEBUG_JUMP_ENV, False):
             watch_jumps(self._nav)
+        # After the physics frame's own hook, which reading `self.physics`
+        # above added: the view is placed once the characters have stepped.
+        self.renderQueue.remove_on_frame(self._placeView)
+        self.renderQueue.on_frame(self._placeView)
         self._nav.apply(self)
         # A map load is seconds the player did not experience as a stall, so
         # the clock starts here rather than carrying that gap into the first
@@ -1883,13 +1892,29 @@ class TwigContext(Context):
             self.updateNavigation(dt)
             apply_mode(self._nav,
                        current_mode(self.contextDefinition))
-        with self.tracePhase('character'):
-            self._nav.update(dt)
+        with self.tracePhase('pushes'):
             self._apply_pushes(dt)
         with self.tracePhase('match'):
             self._stepMatch(dt)
+        # The player and the walkers are stepped by the physics frame after
+        # this returns, and the view is placed after that, by `_placeView`.
+        self.triggerRedraw(1)
+        return 1
+
+    def _placeView(self) -> None:               # pragma: no cover - needs a window
+        """Put the camera and the bots' bodies where the physics frame left them.
+
+        A frame hook added after the physics frame's, so it runs after the
+        characters have taken this frame's steps and before the draw: placed
+        from ``OnIdle`` instead, the view and the bodies would be drawn a
+        frame behind the capsules a shot meets.
+        """
+        nav = self._nav
+        if not self._walking or nav is None or self.loaded is None:
+            return
+        game.place_walkers(self.arena, self.botBodies, self.rules.walking)
         if self.config.headlight:
-            self.headlight.location = self._nav.camera_position()
+            self.headlight.location = nav.camera_position()
         # **The death camera wins.**  While the player is dead the navigator
         # goes on being driven -- the keys still arrive, the capsule still
         # falls -- and what changes is who gets to say where the *view* is.
@@ -1898,9 +1923,7 @@ class TwigContext(Context):
         if self.deathCamera is not None and self.deathCamera.watching:
             self.deathCamera.apply(self.platform)
         else:
-            self._nav.apply(self)
-        self.triggerRedraw(1)
-        return 1
+            nav.apply(self)
 
     def _animate(self) -> bool:                 # pragma: no cover - needs a window
         """Move the map's animated surfaces to the current scene time.
@@ -1927,8 +1950,8 @@ class TwigContext(Context):
         """Fire any push volume the player is standing in.
 
         ``SPEC-TRIGGER-PUSH §7.6``: contacts are evaluated after the frame's
-        movement, so this runs after ``nav.update``.  ``§7.8``: a noclip player
-        generates none.
+        movement, so this reads where the last physics frame left the player.
+        ``§7.8``: a noclip player generates none.
         """
         nav, pushes = self._nav, self._pushes
         if nav is None or pushes is None:

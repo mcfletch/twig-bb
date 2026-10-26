@@ -945,6 +945,29 @@ direction).
 What follows is the plan as it was written, kept because it is the argument for
 the ordering and the ordering is the part that was load-bearing.
 
+**Characters on the physics frame, and walkers that pass (2026-10-26).** The
+player and the walkers are framed characters: the engine's physics frame, after
+`OnIdle`, steps each once per fixed step of the world (`collision.STEP_HZ`, now
+60, and `maxCatchUp` at `FrameClock.MAX_STEP`), with the latest move. `OnIdle`
+sets the player's move from the keys and runs the rules, which steer each walker
+(`Walkers.steer`, replacing `walk(..., dt)`) and stop a dead bot's; a frame hook
+after the physics frame's (`TwigContext._placeView`) places the camera and the
+bots' bodies (`game.place_walkers`) at the drawn positions. Nothing in the game
+steps a character on its own clock any more. Two walkers meeting head on in a
+corridor one body wide stood face to face for as long as their headings held
+(measured: 10 s, never parted), and their capsule-against-stand-in contacts went
+through GJK and EPA every step, which was most of the frame in the A/B scenario
+(5.2 ms mean, 29.7 ms p95 with 8 bots on oa_dm1). The engine now has a pass
+group (`add_character(pass_group=)`, OpenGLContext `3faf09ca`), and every walker
+is made in `walkers.PASS_GROUP`: bots pass each other in corridors and doorways,
+the player still blocks and is blocked by them, and shots meet them all. The
+same scenario now takes 1.9 to 2.1 ms a frame (p95 2.6 ms) where develop, which
+steps no world, takes 1.8; the difference is the world's own step at 60 Hz and
+the stand-in writes. A bot pressed against the player still pays the GJK and
+EPA cost each step, because omi_physics collides two capsules through the
+general convex path; an analytic capsule-capsule contact there is the fix for
+that.
+
 **Physics and audio on the engine's services (2026-10-25).** The map, the
 walkers and the push volumes are bodies of the context's one `Physics`
 (`context.physics`, `inline`, no scenery colliders, no worker thread), where
