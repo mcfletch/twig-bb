@@ -9,7 +9,6 @@ is half built.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -75,7 +74,7 @@ class Viewer:
         self.player = PlayerState.starting(weapons.default_table())
         self._walking = True
         self._nav = FakeNav()
-        self._world = None
+        self._physics = None
         self.overlay = DebugOverlay()
         for name, value in named.items():
             setattr(self, name, value)
@@ -88,7 +87,7 @@ class Viewer:
         return None
 
     def walkingPhysics(self):
-        return None if self._world is None else SimpleNamespace(world=self._world)
+        return self._physics
 
 
 @pytest.fixture
@@ -366,11 +365,11 @@ class TestPhysicsSection:
         assert rows(viewer, 'Physics') == {}
 
     def test_it_counts_bodies_once_there_is_a_world(self, viewer):
-        class World:
+        class Physics:
             bodies = (object(), object(), object())
             contacts = ()
 
-        viewer._world = World()  # noqa: SLF001 the viewer's physics world, set on a headless context
+        viewer._physics = Physics()  # noqa: SLF001 the viewer's physics, set on a headless context
         twigdebug.install(viewer)
         assert rows(viewer, 'Physics')['bodies'] == '3'
 

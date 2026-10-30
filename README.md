@@ -163,8 +163,8 @@ Jumping forgives the frames where footing is uncertain. Running over a step, a
 ramp lip or a seam between two brushes leaves the capsule airborne for a frame
 or two at a time, so a jump is still allowed for a moment after walking off
 something, and one asked for just before landing fires on landing rather than
-being dropped (`coyoteTime` and `jumpBuffer` in
-[omi_physics](../omi_physics/)). A jump also survives the frame rate: a capsule
+being dropped (`coyoteTime` and `jumpBuffer` in OpenGLContext's
+`CharacterCapabilities`). A jump also survives the frame rate: a capsule
 that has just launched is left alone by the ground probe rather than re-seated
 for having risen only a few centimetres, because on a fast machine that is all
 the first frame of a jump covers. Running up a ramp is full speed too: the pace
@@ -986,10 +986,9 @@ come with it, and the game also runs as a module, which needs no directory on
 | `twig-bb-fetch` | fetch and unpack an archive; prints the map path |
 | `twig-bb-bsp` | report a map's contents without opening a window |
 
-It needs `OpenGLContext` with a GLFW backend, `omi_physics`, `numpy` and
-`pillow`. It does **not** need `requests` (downloads go through the
-OpenGLContext resolver) or `simpleparse` (both script languages are hand-written
-token scanners).
+It needs `OpenGLContext` with a GLFW backend, `numpy` and `pillow`. It does
+**not** need `requests` (downloads go through the OpenGLContext resolver) or
+`simpleparse` (both script languages are hand-written token scanners).
 
 ### As a binary, with no Python to install
 

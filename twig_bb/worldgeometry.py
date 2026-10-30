@@ -106,7 +106,7 @@ class SurfaceIndex:
     """Which surface each triangle of a collision mesh came from.
 
     A ray cast against the mesh reports the triangle it met
-    (:attr:`omi_physics.raycast.RayHit.triangle`); this turns that number back
+    (:attr:`OpenGLContext.physics.types.Hit.triangle`); this turns that number back
     into the :class:`~twig_bb.surfaces.SurfaceStyle` it belongs to, which is
     what lets an impact on metal differ from one on stone without searching the
     geometry a second time for a point the cast has already found.

@@ -12,7 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from omi_physics.character import CharacterCapabilities
+from OpenGLContext.physics import CharacterCapabilities
+from OpenGLContext.physics.character import Character
 from physicsupport import slab, world
 
 from twig_bb import arena, avatar, combat, frameclock, hitboxes, viewer, walkers, weapons
@@ -45,7 +46,7 @@ def run(group, id, feet, heading, seconds=1.0, step=1.0 / 60.0):
     for _ in range(int(round(seconds / step))):
         where = group.steer(id, where, heading)
         group.physics.frame(step)
-    return group.of(id).base()
+    return group.of(id).position
 
 
 class TestBeingPutInTheWorld:
@@ -60,13 +61,13 @@ class TestBeingPutInTheWorld:
         """
         group = made(floor(world()))
         group.place('bot1', (0.0, -0.2, 0.0))
-        assert group.of('bot1').base()[1] == pytest.approx(0.0, abs=0.05)
+        assert group.of('bot1').position[1] == pytest.approx(0.0, abs=0.05)
 
     def test_somebody_placed_above_the_floor_is_seated_on_it(self):
         group = made(floor(world()))
         group.place('bot1', (0.0, 2.0, 0.0))
         run(group, 'bot1', (0.0, 2.0, 0.0), None, seconds=1.0)
-        assert group.of('bot1').base()[1] == pytest.approx(0.0, abs=0.05)
+        assert group.of('bot1').position[1] == pytest.approx(0.0, abs=0.05)
 
     def test_a_body_is_made_on_the_first_step_without_being_asked_for(self):
         """A match is built before there is a world to put anybody in."""
@@ -79,6 +80,7 @@ class TestBeingPutInTheWorld:
         """A respawn is a fresh body, not the old one teleported still falling."""
         group = made(floor(world()))
         first = group.place('bot1', (0.0, 0.0, 0.0))
+        assert isinstance(first, Character)
         assert group.place('bot1', (5.0, 0.0, 5.0)) is not first
         assert len(group) == 1
 
@@ -228,23 +230,23 @@ class TestBeingAPersonInThePhysics:
         physics = floor(world())
         group = made(physics)
         group.steer('bot1', (0.0, 0.0, 0.0), (1.0, 0.0, 0.0))
-        before = group.of('bot1').base().copy()
+        before = group.of('bot1').position.copy()
         for _ in range(30):
             physics.frame(1.0 / 60.0)
-        assert group.of('bot1').base()[0] > before[0] + 1.0
+        assert group.of('bot1').position[0] > before[0] + 1.0
 
     def test_a_slow_frame_steps_a_walker_through_the_clocks_longest_step_at_most(self):
         """The characters lose to a slow frame what the rules' clock loses."""
         group = made(floor(world()))
         start = run(group, 'bot1', (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), seconds=0.5)
         group.physics.frame(1.0)
-        moved = group.of('bot1').base()[0] - start[0]
+        moved = group.of('bot1').position[0] - start[0]
         assert 0.0 < moved <= capabilities().walkSpeed * frameclock.FrameClock.MAX_STEP + 1e-6
 
     def test_steering_does_not_move_anybody_until_the_frame(self):
         group = made(floor(world()))
         group.place('bot1', (0.0, 0.0, 0.0))
-        before = group.of('bot1').base().copy()
+        before = group.of('bot1').position.copy()
         where = group.steer('bot1', before, (1.0, 0.0, 0.0))
         assert where == pytest.approx(before)
 
@@ -255,7 +257,7 @@ class TestBeingAPersonInThePhysics:
         group.stop('bot1')
         for _ in range(30):
             group.physics.frame(1.0 / 60.0)
-        assert group.of('bot1').base()[0] == pytest.approx(where[0], abs=0.15)
+        assert group.of('bot1').position[0] == pytest.approx(where[0], abs=0.15)
         group.stop('nobody')
 
     def test_halting_stops_every_walker(self):
@@ -263,7 +265,11 @@ class TestBeingAPersonInThePhysics:
         run(group, 'a', (0.0, 0.0, 0.0), (1.0, 0.0, 0.0), seconds=0.2)
         run(group, 'b', (0.0, 0.0, 5.0), (1.0, 0.0, 0.0), seconds=0.2)
         group.halt()
-        assert not group.of('a').move_dir.any() and not group.of('b').move_dir.any()
+        where = {id: group.of(id).position.copy() for id in ('a', 'b')}
+        for _ in range(30):
+            group.physics.frame(1.0 / 60.0)
+        for id in ('a', 'b'):
+            assert group.of(id).position[0] == pytest.approx(where[id][0], abs=0.15)
 
 
 class TestTheBodyTheWorldSees:
@@ -286,8 +292,8 @@ class TestTheBodyTheWorldSees:
             group.steer('a', (0.0, 0.0, 0.0), (1.0, 0.0, 0.0))
             group.steer('b', (3.0, 0.0, 0.0), None)
             group.physics.frame(1.0 / 60.0)
-        assert group.of('a').base()[0] > 4.0
-        assert group.of('b').base()[0] == pytest.approx(3.0, abs=0.05)
+        assert group.of('a').position[0] > 4.0
+        assert group.of('b').position[0] == pytest.approx(3.0, abs=0.05)
 
 
 def corridor(width):
@@ -319,10 +325,10 @@ def player_at(physics, feet):
 def meet(group, seconds=5.0, step=1.0 / 60.0):
     """Walk ``a`` east and ``b`` west for ``seconds``; their feet at the end."""
     for _ in range(int(round(seconds / step))):
-        group.steer('a', group.of('a').base(), (1.0, 0.0, 0.0))
-        group.steer('b', group.of('b').base(), (-1.0, 0.0, 0.0))
+        group.steer('a', group.of('a').position, (1.0, 0.0, 0.0))
+        group.steer('b', group.of('b').position, (-1.0, 0.0, 0.0))
         group.physics.frame(step)
-    return group.of('a').base(), group.of('b').base()
+    return group.of('a').position, group.of('b').position
 
 
 class TestMeetingInANarrowPlace:

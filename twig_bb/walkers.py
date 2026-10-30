@@ -12,7 +12,7 @@ a level is not: a line misses the corner, the thin brush and the riser it was
 not aimed at, it says nothing about what is *under* a body, and something
 pushing a body out of geometry while its heading pushes it back in resolves at
 frame rate into a shudder. :meth:`Walkers.place` goes through
-:meth:`~omi_physics.character.CharacterController.safe_bind`, so a body put
+:meth:`~OpenGLContext.physics.character.Character.teleport`, so a body put
 where a level's geometry is gets dug back out of it.
 
 Each walker is a :class:`~OpenGLContext.physics.character.Character` of the
@@ -40,7 +40,6 @@ from collections.abc import Iterator
 import numpy as np
 from numpy.typing import ArrayLike
 
-from omi_physics.character import CharacterController
 from OpenGLContext.physics.character import Character
 
 from . import hitboxes
@@ -85,23 +84,23 @@ class Walkers:
     def __iter__(self) -> Iterator[str]:
         return iter(self._walkers)
 
-    def of(self, id: str) -> Optional[CharacterController]:
-        """The controller walking as ``id``, or None if there is not one yet."""
-        walker = self._walkers.get(id)
-        return None if walker is None else walker.controller
+    def of(self, id: str) -> Optional[Character]:
+        """The character walking as ``id``, or None if there is not one yet."""
+        return self._walkers.get(id)
 
     def drawn(self, id: str) -> Optional[np.ndarray]:
         """Where the frame draws ``id``'s feet, between its last two steps; None without a body."""
         walker = self._walkers.get(id)
         return None if walker is None else walker.drawn_position
 
-    def place(self, id: str, feet: ArrayLike) -> CharacterController:
+    def place(self, id: str, feet: ArrayLike) -> Character:
         """Put ``id`` in the world standing at ``feet``, out of any geometry.
 
-        Through ``safe_bind``, which depenetrates and then snaps onto the floor
-        below: a spawn point that is a little inside a wall, or a little under
-        the floor, is a level-authoring fact rather than an error, and this is
-        the same thing that keeps the player's own camera out of the ground.
+        Through :meth:`Character.teleport`, which depenetrates and then snaps
+        onto the floor below: a spawn point that is a little inside a wall, or a
+        little under the floor, is a level-authoring fact rather than an error,
+        and this is the same thing that keeps the player's own camera out of the
+        ground.
 
         **From a step height up, and dropped.**  Depenetration answers "which
         way is out" by how deep each contact is, and a capsule whose feet are
@@ -130,7 +129,7 @@ class Walkers:
             log.warning('%s was placed with no clear space at %s', id, lifted)
         self._walkers[id] = walker
         hitboxes.Hitboxes.of(self.physics).adopt(id, walker)
-        return walker.controller
+        return walker
 
     def forget(self, id: str) -> None:
         """Take somebody's body out of the world.  A match ending, a bot removed."""
@@ -195,5 +194,5 @@ class Walkers:
 
     def describe(self) -> dict[str, Any]:
         """What this is holding, as rows for the developer overlay."""
-        stuck = sum(1 for walker in self._walkers.values() if walker.controller.stuck)
+        stuck = sum(1 for walker in self._walkers.values() if walker.stuck)
         return {'walkers': len(self._walkers), 'stuck': stuck}

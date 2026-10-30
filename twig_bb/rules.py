@@ -25,9 +25,8 @@ from typing import Any, Optional
 from collections.abc import Sequence
 
 import numpy as np
-from omi_physics import character
-
 from OpenGLContext import entropy
+from OpenGLContext.physics import CharacterCapabilities
 
 from . import combat, game, walkers
 
@@ -234,7 +233,7 @@ class Rules:
         can follow.
         """
         caps = copy.copy(self.capabilities) if self.capabilities is not None \
-            else character.CharacterCapabilities()
+            else CharacterCapabilities()
         caps.walkSpeed = game.BOT_SPEED
         return caps
 

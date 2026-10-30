@@ -14,7 +14,7 @@ from unittest import mock
 
 import numpy as np
 import pytest
-from omi_physics.character import CharacterCapabilities
+from OpenGLContext.physics import CharacterCapabilities
 from physicsupport import quad, world as physics_world
 from OpenGLContext import visitor
 from OpenGLContext.scenegraph.box import Box
@@ -253,9 +253,9 @@ class TestDrivingThem:
         walking = drive(world, found, minds, gun, times=10)
         found.damage('bot1', 500, by=game.PLAYER_ID)
         drive(world, found, minds, gun, times=2, walking=walking)
-        fell = walking.of('bot1').base().copy()
+        fell = walking.of('bot1').position.copy()
         drive(world, found, minds, gun, times=10, walking=walking)
-        assert walking.of('bot1').base() == pytest.approx(fell, abs=1e-6)
+        assert walking.of('bot1').position == pytest.approx(fell, abs=1e-6)
 
     def test_a_bot_does_not_walk_through_a_wall(self):
         """Not sliding along it — only not passing through it."""

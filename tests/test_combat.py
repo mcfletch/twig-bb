@@ -12,6 +12,7 @@ import inspect
 
 import numpy as np
 import pytest
+from OpenGLContext.testing import physics as physicstesting
 from physicsupport import quad, world
 from test_game import floor, started
 
@@ -579,7 +580,7 @@ class TestPuttingPeopleInTheWorldAndTakingThemOut:
         for _ in range(50):
             combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
                         direction=(0, 1, 0))
-        assert w.world.body_count <= 2          # the one bot, and room to spare
+        assert physicstesting.inspect(w).body_count <= 2          # the one bot, and room to spare
 
     def test_only_the_people_in_the_match_are_left_in_the_world(self):
         """A trace must never meet a body that is not somebody."""

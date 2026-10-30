@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import numpy as np
 
-from omi_physics import raycast
 from OpenGLContext.physics.proxy import Proxy
-from OpenGLContext.physics.queries import Hit
 from OpenGLContext.physics.service import Physics
+from OpenGLContext.physics.types import Hit
+from OpenGLContext.testing import physics as physicstesting
 
 from twig_bb import collision
 from twig_bb.surfaces import SurfaceStyle
@@ -42,8 +42,8 @@ class TestBuildingItFromAMap:
     def test_a_map_with_solid_geometry_becomes_a_world(self):
         built = collision.from_geometry(_two_walls())
         assert isinstance(built.physics, Physics)
-        assert built.physics.slot_of(built.body) == 0
-        assert built.physics.world.body_count == 1
+        assert physicstesting.slot_of(built.physics, built.body) == 0
+        assert physicstesting.inspect(built.physics).body_count == 1
 
     def test_a_map_is_added_to_the_physics_it_is_given(self):
         physics = collision.standalone()
@@ -69,8 +69,9 @@ class TestBuildingItFromAMap:
 
     def test_the_index_matches_the_mesh_that_was_staged(self):
         built = collision.from_geometry(_two_walls())
-        shape = built.body.proxy.shape
-        assert len(built.surfaces) == len(np.asarray(shape.indices).reshape((-1, 3)))
+        proxy = built.body.proxy
+        assert proxy.kind == 'trimesh'
+        assert len(built.surfaces) == len(np.asarray(proxy.params['indices']).reshape((-1, 3)))
 
 
 class TestWhatASurfaceAHitMet:
@@ -127,4 +128,4 @@ class TestTheRecordItself:
         """A sphere is a surface without parts; there is nothing to name."""
         body, built = self.record()
         assert built.style_at(Hit(body=body, point=np.zeros(3), normal=np.zeros(3),
-                                  distance=1.0, triangle=raycast.NO_TRIANGLE)) is None
+                                  distance=1.0, triangle=-1)) is None

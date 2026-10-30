@@ -187,7 +187,7 @@ class Motion:
 
 def motion_of(walker: Any, weapon: str = '', facing: Any = None,
               **named: Any) -> Motion:
-    """Read a :class:`~omi_physics.character.CharacterController` as a Motion.
+    """Read a :class:`~OpenGLContext.physics.character.Character` as a Motion.
 
     A body the physics has not been given yet -- a bot before its first tick,
     a match assembled without a world -- reads as standing still rather than

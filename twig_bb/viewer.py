@@ -59,7 +59,6 @@ os.environ.setdefault('OPENGLCONTEXT_RENDERER', 'pbr')  # noqa: TID251 the progr
 os.environ.setdefault('OPENGLCONTEXT_IBL_INTENSITY', '0.15')  # noqa: TID251 the program's start-up sets the environment the engine reads
 
 import numpy as np
-from omi_physics.character import CharacterCapabilities
 from OpenGLContext import renderoptions
 from OpenGLContext.context import Context
 from OpenGLContext.capture import SettleCapture
@@ -69,6 +68,7 @@ from OpenGLContext.events.mouseevents import WHEEL_DOWN, WHEEL_UP
 from OpenGLContext.move import modes as movemodes
 from OpenGLContext.move.navigationdefinition import Navigation
 from OpenGLContext.move.physicsplatform import PhysicsViewPlatform
+from OpenGLContext.physics import CharacterCapabilities
 from OpenGLContext.scenegraph.background import Background
 from OpenGLContext.scenegraph.light import (
     DirectionalLight,

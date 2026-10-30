@@ -18,6 +18,7 @@ from OpenGLContext.move import modes as movemodes
 from OpenGLContext.move.navigation import NavigationManager
 from OpenGLContext.move.physicsplatform import PhysicsViewPlatform
 from OpenGLContext.physics.proxy import Proxy
+from OpenGLContext.testing import physics as physicstesting
 from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.ui.widgets import Label
 from viewersupport import (
@@ -175,8 +176,8 @@ def test_the_avatar_is_the_size_the_spec_gives_a_player():
 def test_the_collision_world_holds_the_map_as_one_static_mesh(tmp_path):
     loaded = maploader.load(synthetic_map(tmp_path))
     built = collision.from_map(loaded)
-    assert built.physics.slot_of(built.body) == 0
-    assert built.physics.world.body_count == 1
+    assert physicstesting.slot_of(built.physics, built.body) == 0
+    assert physicstesting.inspect(built.physics).body_count == 1
     assert built.body.kind == 'static'           # not kinematic; a static body
 
 
@@ -905,10 +906,10 @@ def test_no_physics_before_walking_begins(tmp_path):
     assert context.walkingPhysics() is None
 
 
-def test_the_overlay_reads_the_world_of_the_physics_walking_has_begun_in(tmp_path):
+def test_the_overlay_reads_the_physics_walking_has_begun_in(tmp_path):
     nav = walking_platform(tmp_path)
     context = HeadlessContext(nav)
-    assert twigdebug.physics_world(context) is nav.managed.physics.world
+    assert twigdebug.walking_physics(context) is nav.managed.physics
 
 
 def _mode(name):

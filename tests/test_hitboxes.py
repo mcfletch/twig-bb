@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from omi_physics.character import CharacterCapabilities
+from OpenGLContext.physics import CharacterCapabilities
 
 from twig_bb import arena, collision, hitboxes, weapons
 
