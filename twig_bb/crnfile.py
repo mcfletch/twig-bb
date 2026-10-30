@@ -18,6 +18,8 @@ not happen to carry.
 
 from __future__ import annotations
 
+import functools
+import importlib
 import logging
 import struct
 from types import ModuleType
@@ -26,12 +28,6 @@ from typing import Any, Optional
 from PIL import Image
 
 log = logging.getLogger(__name__)
-
-_texture2ddecoder: Optional[ModuleType]
-try:
-    import texture2ddecoder as _texture2ddecoder
-except ImportError:                 # the optional "crn" extra is not installed
-    _texture2ddecoder = None
 
 #: ``SPEC-CRN §1.1`` -- the two bytes every Crunch file opens with.
 MAGIC = b'Hx'
@@ -58,9 +54,13 @@ def available() -> bool:
     return _decoder() is not None
 
 
-def _decoder() -> Any:
-    """The decoding library, or None if it is not installed."""
-    return _texture2ddecoder
+@functools.cache
+def _decoder() -> Optional[ModuleType]:
+    """The ``texture2ddecoder`` module, or None if it is not installed."""
+    try:
+        return importlib.import_module('texture2ddecoder')
+    except ImportError:             # the optional "crn" extra is not installed
+        return None
 
 
 def dimensions(data: bytes) -> Any:
