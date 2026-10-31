@@ -417,6 +417,13 @@ class Character:
         #: crowd itself so a caller can reach the figure's own playback rate.
         #: `Crowd.remove` finds it by mixer and does not need this.
         self.member: Any = None
+        #: The build this figure was made from (:data:`BUILDS`), which figures
+        #: sharing a skeleton share; None for a figure made on its own.
+        self.build: Optional[str] = None
+        #: The :class:`~OpenGLContext.character.ragdoll.RagdollFigure` driving
+        #: this figure while it is a corpse (:mod:`twig_bb.corpses`), or None.
+        #: It poses the figure itself, so :meth:`update` only chooses clips.
+        self.ragdoll: Any = None
         self.locomotion = Locomotion()
         #: Which way the body is drawn facing, which lags where its owner is
         #: looking by however long the turn takes.
@@ -556,7 +563,7 @@ class Character:
                 fade, self.QUICK_FADE if arms.startswith('fire_') else self.FADE))
         elif upper.tracks:
             upper.stop(fade=self.FADE)
-        if self.crowd is None:
+        if self.crowd is None and self.ragdoll is None:
             # In a cast the figures are posed together, once, after every one
             # of them has said what it is playing -- see Cast.pose.
             self.model.update(dt)
@@ -707,6 +714,7 @@ class Cast:
             figure = load(name, group=None if fallback is None else fallback(),
                           document=documents[name], level=levels.get(name))
             figure.armoury = armoury
+            figure.build = name
             self._enlist(name, figure)
             self.figures[id] = figure
 

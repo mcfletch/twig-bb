@@ -91,6 +91,7 @@ from . import (
     combat,
     combatsound,
     controls,
+    corpses,
     deathcam,
     download,
     effects,
@@ -232,6 +233,11 @@ def build_parser(prog: str = 'twig-bb') -> argparse.ArgumentParser:
                         help='how much impact and blood to draw (default full).  '
                              'Presentation only: it cannot change what a shot '
                              'does, so two players may set it differently')
+    parser.add_argument('--ragdolls', type=int, default=corpses.DEFAULT_LIMIT,
+                        metavar='N',
+                        help='how many killed bots fall as ragdolls at once; past '
+                             'it the oldest body holds its pose, and 0 plays the '
+                             'death animation (default %(default)s)')
     parser.add_argument('--fullscreen', action=argparse.BooleanOptionalAction,
                         default=True,
                         help='fill the screen (default on; a capture always '
@@ -684,6 +690,9 @@ class TwigContext(Context):
     while they answer a question.
     """
 
+    #: The killed bots' ragdolls (:mod:`twig_bb.corpses`), made with the physics.
+    fallen: Optional[corpses.Corpses] = None
+
     windowSystemName = 'glfw'
     config: Any = None
     #: What this game tells a session recording about itself; see
@@ -1019,6 +1028,10 @@ class TwigContext(Context):
         self.config.difficulty = str(setup.difficulty)
         self.config.frag_limit = int(setup.fragLimit)
         self.config.time_limit = float(setup.timeLimit)
+        self.config.ragdolls = int(setup.ragdolls)
+        held = getattr(self, 'fallen', None)
+        if held is not None:
+            held.limit = self.config.ragdolls
         if not setup.level:
             # Nothing to play in.  Back to the menu rather than into a black
             # room: the subtitle there says what is missing.
@@ -1190,6 +1203,11 @@ class TwigContext(Context):
         self.projectileGroup = bundle.projectileGroup
         self.projectileBodies = bundle.projectileBodies
         self.minds = bundle.minds
+        held = getattr(self, 'fallen', None)
+        if held is not None:
+            # The figures they hold belong to the cast being replaced.
+            held.clear()
+            self.fallen = None
         previous = getattr(self, 'rules', None)
         if previous is not None and previous.walking is not None:
             # The bodies of the match this one replaces would go on blocking.
@@ -1533,9 +1551,15 @@ class TwigContext(Context):
         self._cameBack(tick.respawned)
         self._watchDeath(tick.events, dt)
         self._shovePlayer()
+        # Corpses end before the figures are told their owners are alive, and
+        # fall before the figures choose their clips: a ragdoll poses its own.
+        fallen = self._corpsesIn(physics)
+        fallen.end_all(tick.respawned)
+        fallen.observe(tick.events, self.arena, self.botBodies, self.rules.walking)
         game.move_bodies(self.arena, self.botBodies, cast=self.cast,
                          walking=self.rules.walking, dt=dt, mode=self,
                          rooms=self.rules.rooms)
+        fallen.update(dt)
         game.move_items(self.rules.pickups, self.itemBodies, hudclock(),
                         near=self._nav.camera_position() if self._nav else None,
                         rooms=getattr(self, 'itemRooms', None))
@@ -1544,6 +1568,17 @@ class TwigContext(Context):
         self.effects.trail(self.flight.position[:flying], dt,
                            velocities=self.flight.velocity[:flying])
         self._presentMatch(tick.events)
+
+    def _corpsesIn(self, physics: Any) -> corpses.Corpses:  # pragma: no cover - GL
+        """The match's corpses, made for ``physics`` on first use and again when it changes."""
+        held = getattr(self, 'fallen', None)
+        if held is None or held.physics is not physics:
+            if held is not None:
+                held.clear()
+            held = self.fallen = corpses.Corpses(
+                physics, self.cast, weapons=self.weapons, projectiles=self.flight.table,
+                limit=int(getattr(self.config, 'ragdolls', corpses.DEFAULT_LIMIT)))
+        return held
 
     def _watchDeath(self, events: Any, dt: float) -> None:  # pragma: no cover - GL
         """Take the view away while the player is dead, and give it back.
@@ -1913,6 +1948,9 @@ class TwigContext(Context):
         if not self._walking or nav is None or self.loaded is None:
             return
         game.place_walkers(self.arena, self.botBodies, self.rules.walking)
+        held = getattr(self, 'fallen', None)
+        if held is not None:
+            held.draw()
         if self.config.headlight:
             self.headlight.location = nav.camera_position()
         # **The death camera wins.**  While the player is dead the navigator

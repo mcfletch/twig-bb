@@ -566,6 +566,7 @@ holding one, which is how the offsets above are dialled in.
 | `--no-physics` | free-fly only, no gravity or collision |
 | `--hud` / `--no-hud` | draw the game HUD (off during a `--capture`) |
 | `--effects full\|reduced\|off` | how much impact and blood to draw (default `full`); presentation only, it cannot change play |
+| `--ragdolls N` | how many killed bots fall as ragdolls at once (default 6); past it the oldest body holds its pose, and 0 plays the death animation |
 | `--headlight` | a lamp at the camera, for maps with no baked lighting |
 | `--fullscreen` / `--no-fullscreen` | fill the screen (on by default; a `--capture` always renders at its window size) |
 
@@ -1382,6 +1383,27 @@ the damage and *not* the shove — you are thrown exactly as hard as anybody els
 standing there, or your own rocket would lift you less than a plain jump does. The shove goes into
 the same character-controller impulse a jump pad uses, so a rocket jump is
 exactly as reliable as a jump pad.
+
+### Bodies that fall
+
+A killed bot falls as a ragdoll: its figure leaves the animation for a body of
+19 capsule bones, standing where it was killed, and takes the killing blow. A
+hitscan kill pushes along the shot, on the bone nearest where the rounds met
+the body, with the weapon's `impulse` (newton-seconds a trace: pistol 45,
+shotgun 18 a pellet, rifle 110). A burst throws the body as it throws the
+living, away from its centre at the projectile's `knockback`. The bot's own
+speed carries on into the fall. For a quarter of a second the death animation
+still drives the muscles as they weaken, and then the body is limp.
+
+The body lies until its owner respawns (a second and a half for a bot), since
+the figure is that bot's own. `--ragdolls N`, or "Ragdoll bodies" on the play
+screen, sets how many are simulated at once (default 6): past it the oldest
+body holds the pose it reached and costs the physics nothing, and 0 plays the
+death animation instead. Ten falling at once cost about 1 ms a frame to draw
+after the first quarter second, and the overlay's physics section shows the
+ragdolls' count and costs. Shots, rockets, grenades and sight lines pass
+through a corpse: what they can hit is the same with bodies on the floor as
+without. The player is never drawn, so a player's death is the death camera.
 
 ### What you get back
 

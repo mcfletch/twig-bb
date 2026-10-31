@@ -62,6 +62,9 @@ class MatchSetup(node.Node):
     fragLimit = field.newField('fragLimit', 'SFInt32', 1, 15)
     #: Minutes that end the match; 0 for no time limit.
     timeLimit = field.newField('timeLimit', 'SFFloat', 1, 10.0)
+    #: How many killed bots fall as ragdolls at once (:mod:`twig_bb.corpses`);
+    #: past it the oldest body holds its pose. 0 plays the death clip.
+    ragdolls = field.newField('ragdolls', 'SFInt32', 1, 6)
 
     UI_HINTS: ClassVar[dict[str, dict[str, Any]]] = {
         'level': {'skip': True},        # chosen from a list, not typed
@@ -73,12 +76,14 @@ class MatchSetup(node.Node):
                       'step': 5},
         'timeLimit': {'label': 'Time limit (min)', 'minimum': 0.0,
                       'maximum': 60.0, 'step': 1.0},
+        'ragdolls': {'label': 'Ragdoll bodies', 'minimum': 0, 'maximum': 16,
+                     'step': 1},
     }
 
 
 #: The fields that are saved and read back.  Named rather than discovered, so a
 #: field added later is a deliberate addition to the file format.
-SAVED = ('level', 'bots', 'difficulty', 'fragLimit', 'timeLimit')
+SAVED = ('level', 'bots', 'difficulty', 'fragLimit', 'timeLimit', 'ragdolls')
 
 
 def validate(setup: MatchSetup) -> MatchSetup:
@@ -93,6 +98,8 @@ def validate(setup: MatchSetup) -> MatchSetup:
                          % (setup.difficulty, ', '.join(DIFFICULTIES)))
     if setup.bots < 0:
         raise ValueError('a match cannot have %d opponents' % (setup.bots,))
+    if setup.ragdolls < 0:
+        raise ValueError('a match cannot have %d ragdoll bodies' % (setup.ragdolls,))
     if setup.fragLimit <= 0 and setup.timeLimit <= 0:
         raise ValueError('a match with no frag limit and no time limit never '
                          'ends; set one of them')

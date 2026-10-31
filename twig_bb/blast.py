@@ -44,7 +44,7 @@ from . import combat
 
 log = logging.getLogger(__name__)
 
-__all__ = ['Splash', 'burst', 'falloff']
+__all__ = ['Splash', 'away', 'burst', 'falloff']
 
 #: How far up a combatant's body a burst is aimed at when testing whether it
 #: can see them, and where the push is measured to.  The chest rather than the
@@ -149,12 +149,12 @@ def _caught(arena: Any, kind: Any, id: str, centre: np.ndarray,
     hurt = share * (float(kind.selfDamage) if id == by else 1.0)
     taken = arena.damage(id, float(kind.splashDamage) * hurt, by=by,
                          point=centre)
-    push = _away(centre, chest) * float(kind.knockback) * share
+    push = away(centre, chest) * float(kind.knockback) * share
     arena.shove(id, push)
     return Splash(target=id, damage=taken, push=push, distance=distance)
 
 
-def _away(centre: np.ndarray, chest: np.ndarray) -> np.ndarray:
+def away(centre: np.ndarray, chest: np.ndarray) -> np.ndarray:
     """A unit direction from a burst to somebody, or straight up.
 
     Straight up is the answer when the two are in the same place, which is

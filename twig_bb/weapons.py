@@ -93,6 +93,12 @@ class Weapon(node.Node):
     #: and not the weapon's.
     projectile = field.newField('projectile', 'SFString', 1, '')
 
+    #: The push one trace gives a body it kills, in **newton-seconds**, on
+    #: the bone nearest where it met the hitbox (:mod:`twig_bb.corpses`).
+    #: Gameplay never reads it: the living are moved by bursts alone. A
+    #: projectile's throw is its own ``knockback``.
+    impulse = field.newField('impulse', 'SFFloat', 1, 30.0)
+
     #: The cone the shot can land in, at rest and when firing continuously.
     #: Equal values are a weapon whose accuracy does not fall off.
     restSpread = field.newField('restSpread', 'SFFloat', 1, 0.0)
@@ -306,6 +312,7 @@ def default_table() -> WeaponTable:
             # has to stay worth firing at any range and be worth *replacing*
             # at every one of them.
             damage=52.0, fullRange=4.0, fadeRange=40.0, fadedDamage=18.0,
+            impulse=45.0,
             restSpread=0.6, maxSpread=2.5,
             recoilKick=0.030, recoilRise=3.5, recoilRecovery=0.14,
             crosshair=Crosshair(shape=CROSS, gap=5, length=7, thickness=2),
@@ -324,7 +331,7 @@ def default_table() -> WeaponTable:
             # taking the sting out of it compound -- which is why the middle
             # distance costs four or five shots rather than the two the
             # arithmetic alone would suggest.
-            damage=14.0, pellets=8,
+            damage=14.0, pellets=8, impulse=18.0,
             fullRange=5.0, fadeRange=17.0, fadedDamage=0.0,
             restSpread=3.5, maxSpread=6.0,
             recoilKick=0.075, recoilRise=7.0, recoilRecovery=0.30,
@@ -346,7 +353,7 @@ def default_table() -> WeaponTable:
             key='rifle', title='RIFLE', slot=3,
             ammoType='cartridges', ammoPerShot=1, startingAmmo=10,
             fireInterval=1.5,
-            damage=120.0,
+            damage=120.0, impulse=110.0,
             # No cone at all at rest: at three hundred metres a tenth of a
             # degree is a body's width, so a rifle with a resting spread is a
             # rifle that cannot do the one thing it is for.  It opens if it is

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.scenegraph.lod import LOD
 from OpenGLContext.scenegraph.transform import Transform
 
@@ -26,7 +27,7 @@ from OpenGLContext.scenegraph.transform import Transform
 # renderer, profile and backend the game itself uses, before any GL import.
 from test_combat_gl import AHEAD, _lit, render  # noqa: F401
 
-from twig_bb import characters, weapons
+from twig_bb import characters, collision, corpses, weapons
 from twig_bb import characters as charactersmod
 
 pytestmark = [pytest.mark.gl]
@@ -243,3 +244,38 @@ def _skinned(node, seen=None):
         for child in (value if isinstance(value, (list, tuple)) else [value]):
             found += _skinned(child, seen)
     return found
+
+
+class TestACorpseIsDrawn:
+    """A killed figure is drawn where its ragdoll lies, not where it stood."""
+
+    def test_the_fallen_body_is_drawn_lower_than_the_standing_one(self, render):
+        cast = characters.Cast(['bot0'])
+        cast.update('bot0', characters.Motion(), 0.1)
+        cast.pose(0.1)
+        scene = standing(cast, ['bot0'])
+        up = _rows(render(scene))
+        world = collision.standalone()
+        try:
+            world.add_static(None, proxy=Proxy.box((20.0, 1.0, 20.0)),
+                             translation=(0.0, -1.5, 0.0))
+            fallen = corpses.Corpses(world, cast)
+            assert fallen.fall('bot0', corpses.Blow(), (0.0, -1.0, AHEAD), (0.0, 1.0, 0.0, 0.0))
+            for _ in range(180):
+                fallen.update(1 / 60.0)
+                world.frame(1 / 60.0)
+                fallen.draw()
+            down = _rows(render())
+            # Lying, the body spans under half the rows it stood in, its feet where they were.
+            assert down[1] - down[0] < 0.5 * (up[1] - up[0])
+            assert abs(down[1] - up[1]) < 0.25 * (up[1] - up[0])
+            fallen.clear()
+        finally:
+            world.close()
+
+
+def _rows(pixels, threshold=12):
+    """The first and last rows of the image anything was drawn in."""
+    rows = np.flatnonzero((pixels.max(axis=2) > threshold).any(axis=1))
+    assert len(rows), 'nothing was drawn'
+    return int(rows.min()), int(rows.max())
