@@ -846,11 +846,12 @@ def move_bodies(match: arenamod.Arena, bodies: dict[str, Transform],
     figure is thirty-odd shapes and a skeleton.  Conservative, like the set
     itself, so nobody who could be seen is ever taken away.
 
-    A dead bot is moved out of sight rather than removed, because editing the
-    scenegraph every time somebody dies costs a rebuild of what the pass has
-    gathered — and they are coming back in a second and a half.  A dying one is
-    left where it fell for as long as its death clip runs, because a body that
-    vanishes on the frame it is killed reads as a bug rather than as a kill.
+    Without a ``cast``, a dead bot's capsule is moved out of sight rather than
+    removed, because editing the scenegraph every time somebody dies costs a
+    rebuild of what the pass has gathered, and they respawn in a second and a
+    half.  With one, a dead bot's body lies where it fell, with the rotation it
+    died with, until it respawns: its corpse or death clip is drawn under that
+    Transform.
 
     With a ``cast``, each figure is also turned to face the way it is moving
     and asked to play the clip its motion calls for.  ``walking`` is the
@@ -869,10 +870,15 @@ def move_bodies(match: arenamod.Arena, bodies: dict[str, Transform],
             if tuple(body.translation) != OFFSTAGE:
                 body.translation = OFFSTAGE
             continue
+        spot = tuple(float(value) for value in one.position)
         if one.alive:
-            body.translation = tuple(float(value) for value in one.position)
+            body.translation = spot
         elif cast is None:
-            body.translation = (0.0, -10_000.0, 0.0)
+            body.translation = OFFSTAGE
+        elif not np.array_equal(body.translation, np.asarray(spot, dtype='f')):
+            # Where it fell, which is where its corpse was placed; written again
+            # when it comes back into sight from OFFSTAGE.
+            body.translation = spot
         if cast is None:
             continue
         walker = None if walking is None else walking.of(id)
@@ -887,7 +893,11 @@ def move_bodies(match: arenamod.Arena, bodies: dict[str, Transform],
         # something the drawing does on its way there, which the rules know
         # nothing about -- so what it is doing while it turns comes back here
         # rather than going in.
-        facing, turning = cast.face(id, _wanted_facing(one, walker), dt)
+        # The dead keep the facing they fell with: a corpse is placed with the
+        # body's rotation at the moment of death, and turning the body after
+        # that would swing the drawn skin away from its bones.
+        facing, turning = ((None, 0.0) if not one.alive else
+                           cast.face(id, _wanted_facing(one, walker), dt))
         motion = charactersmod.motion_of(
             walker, weapon=str(one.player.selected or ''),
             firing=shooting > 0.0, dead=not one.alive,

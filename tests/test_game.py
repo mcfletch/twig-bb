@@ -1024,6 +1024,44 @@ class TestBodiesDrawnAsFigures:
         game.move_bodies(found, bodies, cast=cast, dt=0.1)
         assert tuple(bodies['bot1'].translation) == placed
 
+    def test_a_bot_killed_mid_turn_stops_turning(self):
+        """The corpse is placed with the rotation it died with, and keeps it."""
+        found = started(bots=1)
+        cast = characters.Cast([one.id for one in found.bots()])
+        _group, bodies = game.bot_bodies(found, cast=cast)
+        one = found.combatant('bot1')
+        one.facing = np.array([1.0, 0.0, 0.0])
+        game.move_bodies(found, bodies, cast=cast, dt=0.1)
+        one.facing = np.array([-1.0, 0.0, -0.001])      # a half turn to make
+        game.move_bodies(found, bodies, cast=cast, dt=1 / 60)
+        one.player.health = 0
+        one.dead_for = 0.0
+        at_death = tuple(bodies['bot1'].rotation)
+        for _ in range(30):
+            game.move_bodies(found, bodies, cast=cast, dt=1 / 60)
+        assert tuple(bodies['bot1'].rotation) == at_death
+
+    def test_a_dead_bot_out_of_sight_and_back_lies_where_it_fell(self):
+        found = started(bots=1, spawns=((0, 0, 0), (4, 0, 6)))
+        cast = characters.Cast([one.id for one in found.bots()])
+        _group, bodies = game.bot_bodies(found, cast=cast)
+        one = found.combatant('bot1')
+        one.player.health = 0
+        one.dead_for = 0.0
+
+        class Rooms:
+            hidden = True
+
+            def may_see(self, a, b):  # noqa: ARG002 a stand-in for `may_see`, keeping its signature
+                return not self.hidden
+
+        rooms = Rooms()
+        game.move_bodies(found, bodies, cast=cast, dt=0.1, rooms=rooms)
+        assert tuple(bodies['bot1'].translation) == game.OFFSTAGE
+        rooms.hidden = False
+        game.move_bodies(found, bodies, cast=cast, dt=0.1, rooms=rooms)
+        assert np.allclose(bodies['bot1'].translation, one.position)
+
     def test_without_a_cast_a_dead_bot_is_taken_out_of_sight(self):
         found = started(bots=1)
         _group, bodies = game.bot_bodies(found)
