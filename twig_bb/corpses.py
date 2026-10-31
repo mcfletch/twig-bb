@@ -37,13 +37,14 @@ from typing import Any, Optional
 import numpy as np
 from OpenGLContext.character.ragdoll import RagdollBudget, RagdollFigure, RagdollRig
 from OpenGLContext.physics.engine import EngineUnavailable
+from vrml.vrml97.transformmatrix import transformMatrix
 
 from . import arena as arenamod
 from . import blast
 
 log = logging.getLogger(__name__)
 
-__all__ = ['Blow', 'Corpses', 'DEFAULT_LIMIT', 'FALL_BLEND', 'killing_blow', 'placement']
+__all__ = ['Blow', 'Corpses', 'DEFAULT_LIMIT', 'FALL_BLEND', 'killing_blow']
 
 #: How many corpses are simulated at once unless the match setup says otherwise.
 DEFAULT_LIMIT = 6
@@ -134,22 +135,6 @@ def _thrown(match: Any, target: str, centre: np.ndarray, kind: Any,
     share = 1.0 if direct else blast.falloff(distance, float(kind.splashRadius),
                                              float(kind.splashFalloff))
     return blast.away(centre, chest) * float(kind.knockback) * share
-
-
-def placement(position: Sequence[float], rotation: Sequence[float]) -> np.ndarray:
-    """The row-vector world matrix of a body at ``position`` turned by axis-angle ``rotation``."""
-    x, y, z, angle = (float(value) for value in rotation)
-    axis = np.array([x, y, z])
-    length = float(np.linalg.norm(axis))
-    matrix = np.eye(4)
-    if length > 1e-12 and angle:
-        u = axis / length
-        c, s = np.cos(angle), np.sin(angle)
-        cross = np.array([[0.0, -u[2], u[1]], [u[2], 0.0, -u[0]], [-u[1], u[0], 0.0]])
-        column = c * np.eye(3) + s * cross + (1.0 - c) * np.outer(u, u)
-        matrix[:3, :3] = column.T
-    matrix[3, :3] = np.asarray(position, dtype='d')[:3]
-    return matrix
 
 
 @dataclass
@@ -258,7 +243,8 @@ class Corpses:
             crowd.remove(figure.model)
         try:
             ragdoll = RagdollFigure(self.physics, figure.model, rig=rig,
-                                    placement=placement(position, rotation), mode='kinematic',
+                                    placement=transformMatrix(translation=position, rotation=rotation),
+                                    mode='kinematic',
                                     queryable=False)
         except EngineUnavailable:
             log.info('the physics engine has no ragdolls; bodies play their death clip')

@@ -117,6 +117,14 @@ def test_a_death_makes_the_figure_a_ragdoll_out_of_its_crowd(fallen, cast, world
     assert posed == []
 
 
+def test_the_ragdoll_stands_where_the_body_stood_and_faces_its_way(fallen):
+    """Placed by the body Transform's own matrix: the figure's +z turned a quarter to +x."""
+    assert fallen.fall('a', corpses.Blow(), (2.0, 0.0, 3.0), (0.0, 1.0, 0.0, np.pi / 2))
+    place = fallen.of('a').placement
+    assert place[3, :3] == pytest.approx((2.0, 0.0, 3.0))
+    assert place[2, :3] == pytest.approx((1.0, 0.0, 0.0), abs=1e-9)
+
+
 def test_the_blow_moves_the_body_the_way_it_was_struck(fallen, world):
     fallen.fall('a', corpses.Blow(), (0.0, 0.0, 0.0), FACING_Z)
     run(world, fallen, 0.1)
