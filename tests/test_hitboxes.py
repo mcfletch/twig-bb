@@ -13,6 +13,10 @@ from OpenGLContext.physics import CharacterCapabilities
 
 from twig_bb import arena, collision, hitboxes, weapons
 
+#: Metres a hit distance may be off by.  A Jolt world computes rays in float32,
+#: whose step at 10 m is 1e-6 m, and a ray meeting a capsule takes a few steps.
+NEAR = 1e-5
+
 
 @pytest.fixture
 def physics():
@@ -43,7 +47,7 @@ class TestStagingTheLiving:
         made = match('a', 'b')
         hitboxes.Hitboxes.of(physics).stage(made, without='a')
         hit = physics.raycast((0, 1, 0), (1, 0, 0))
-        assert hit.distance == pytest.approx(10.0 - hitboxes.RADIUS, abs=1e-6)
+        assert hit.distance == pytest.approx(10.0 - hitboxes.RADIUS, abs=NEAR)
 
     def test_a_combatant_that_moves_is_met_where_they_moved_to(self, physics):
         made = match('a', 'b')
@@ -67,7 +71,7 @@ class TestStagingTheLiving:
         boxes.stage(match('a', 'b'), without='a')
         boxes.stage(match('a', 'c'), without='a')
         hit = physics.raycast((0, 1, 0), (1, 0, 0))
-        assert hit.distance == pytest.approx(10.0 - hitboxes.RADIUS, abs=1e-6)
+        assert hit.distance == pytest.approx(10.0 - hitboxes.RADIUS, abs=NEAR)
         assert len(boxes.everybody()) == 1
 
     def test_one_physics_has_one_set_of_hitboxes(self, physics):

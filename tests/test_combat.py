@@ -12,13 +12,19 @@ import inspect
 
 import numpy as np
 import pytest
-from OpenGLContext.testing import physics as physicstesting
-from physicsupport import quad, world
+from physicsupport import body_count, quad, world
 from test_game import floor, started
 
 from twig_bb import arena, collision, combat, hitboxes, weapons
 from twig_bb.surfaces import SurfaceStyle
 from twig_bb.worldgeometry import SurfaceIndex
+
+
+#: Where the player's traces start: level with the middle of the bodies, so a
+#: trace along x or z meets a capsule's straight side.  The combatants stand at
+#: y = 0, and a trace at y = 0 is tangent to the bottom of their capsules: one
+#: engine reports that as a hit and another as a miss.
+CHEST = (0.0, hitboxes.HEIGHT / 2, 0.0)
 
 
 def _imported_from(node):
@@ -68,13 +74,13 @@ class TestWhatAShotMeets:
     def test_a_shot_at_a_combatant_hits_them(self):
         found = match()
         hits = combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(1, 0, 0))
+                           origin=CHEST, direction=(1, 0, 0))
         assert [hit.target for hit in hits] == ['bot0']
 
     def test_a_shot_into_empty_space_hits_nothing(self):
         found = match()
         assert combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(0, 1, 0)) == []
+                           origin=CHEST, direction=(0, 1, 0)) == []
 
     def test_a_wall_stops_the_shot(self):
         """The property that makes cover mean something."""
@@ -82,33 +88,33 @@ class TestWhatAShotMeets:
         wall(w, x=5.0)
         found = match()
         hits = combat.fire(w, found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(1, 0, 0))
+                           origin=CHEST, direction=(1, 0, 0))
         assert [hit.target for hit in hits] == ['']
         assert found.combatant('bot0').health == arena.STARTING_HEALTH
 
     def test_a_shot_stops_at_the_nearest_of_two_targets(self):
         found = match(bots=2)
         hits = combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(1, 0, 0))
+                           origin=CHEST, direction=(1, 0, 0))
         assert [hit.target for hit in hits] == ['bot0']
 
     def test_a_shooter_does_not_hit_themselves(self):
         found = match()
         hits = combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(1, 0, 0))
+                           origin=CHEST, direction=(1, 0, 0))
         assert 'player' not in [hit.target for hit in hits]
 
     def test_the_dead_are_not_shot_again(self):
         found = match()
         found.damage('bot0', 500, by='player')
         assert combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(1, 0, 0)) == []
+                           origin=CHEST, direction=(1, 0, 0)) == []
 
     def test_a_target_beyond_the_weapons_range_is_not_hit(self):
         found = match()
         found.combatant('bot0').position = np.array([5000.0, 0.0, 0.0])
         assert combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 0, 0), direction=(1, 0, 0)) == []
+                           origin=CHEST, direction=(1, 0, 0)) == []
 
     def test_the_hit_says_where_it_landed(self):
         """What an impact effect and a hit marker are placed by.
@@ -119,7 +125,7 @@ class TestWhatAShotMeets:
         """
         found = match()
         hit = combat.fire(world(), found, 'player', rifle(),
-                          origin=(0, 1.0, 0), direction=(1, 0, 0))[0]
+                          origin=CHEST, direction=(1, 0, 0))[0]
         assert hit.point is not None
         assert 0.0 < float(hit.point[0]) < 10.0
 
@@ -137,28 +143,28 @@ class TestWhatAShotReports:
         w = world()
         wall(w, x=5.0)
         hit = combat.fire(w, match(), 'player', rifle(),
-                          origin=(0, 0, 0), direction=(1, 0, 0))[0]
+                          origin=CHEST, direction=(1, 0, 0))[0]
         assert hit.target == ''
         assert not hit.on_somebody
         assert hit.damage == 0
 
     def test_a_hit_on_a_combatant_names_them(self):
         hit = combat.fire(world(), match(), 'player', rifle(),
-                          origin=(0, 0, 0), direction=(1, 0, 0))[0]
+                          origin=CHEST, direction=(1, 0, 0))[0]
         assert hit.target == 'bot0'
         assert hit.on_somebody
 
     def test_a_trace_that_meets_nothing_is_not_reported(self):
         """A miss is an empty list; the *shot* is what always happened."""
         assert combat.fire(world(), match(), 'player', rifle(),
-                           origin=(0, 0, 0), direction=(0, 1, 0)) == []
+                           origin=CHEST, direction=(0, 1, 0)) == []
 
     def test_every_pellet_is_reported_separately(self):
         """Eight pellets that hit a wall are eight impacts, not one."""
         w = world()
         wall(w, x=5.0)
         gun = weapons.default_table().by_key('shotgun')
-        hits = combat.fire(w, match(), 'player', gun, origin=(0, 0, 0),
+        hits = combat.fire(w, match(), 'player', gun, origin=CHEST,
                            direction=(1, 0, 0), spread=1.0, seed=3)
         assert len(hits) == gun.pellets
         assert {hit.target for hit in hits} == {''}
@@ -167,7 +173,7 @@ class TestWhatAShotReports:
         """What lets an impact on metal differ from one on stone."""
         w = world()
         body = wall(w, x=5.0)
-        hit = combat.fire(w, match(), 'player', rifle(), origin=(0, 0, 0),
+        hit = combat.fire(w, match(), 'player', rifle(), origin=CHEST,
                           direction=(1, 0, 0),
                           surfaces=_styled(w, body, SurfaceStyle(name='metal')))[0]
         assert hit.surface.name == 'metal'
@@ -176,7 +182,7 @@ class TestWhatAShotReports:
         """A body is not made of the level, and must not report as though it were."""
         w = world()
         body = wall(w, x=50.0)
-        hit = combat.fire(w, match(), 'player', rifle(), origin=(0, 0, 0),
+        hit = combat.fire(w, match(), 'player', rifle(), origin=CHEST,
                           direction=(1, 0, 0),
                           surfaces=_styled(w, body, SurfaceStyle(name='metal')))[0]
         assert hit.target == 'bot0'
@@ -187,7 +193,7 @@ class TestWhatAShotReports:
         w = world()
         wall(w, x=5.0)
         hit = combat.fire(w, match(), 'player', rifle(),
-                          origin=(0, 0, 0), direction=(1, 0, 0))[0]
+                          origin=CHEST, direction=(1, 0, 0))[0]
         assert hit.surface is None
 
     def test_a_world_hit_faces_back_along_the_trace(self):
@@ -195,7 +201,7 @@ class TestWhatAShotReports:
         w = world()
         wall(w, x=5.0)
         hit = combat.fire(w, match(), 'player', rifle(),
-                          origin=(0, 0, 0), direction=(1, 0, 0))[0]
+                          origin=CHEST, direction=(1, 0, 0))[0]
         assert float(np.dot(hit.normal, (1, 0, 0))) < 0.0
 
 
@@ -229,21 +235,21 @@ class TestWhatAShotSays:
         """A miss makes a noise, and a player who cannot hear one is deaf to it."""
         found = match()
         combat.fire(world(), found, 'player', rifle(),
-                    origin=(0, 0, 0), direction=(0, 1, 0))
+                    origin=CHEST, direction=(0, 1, 0))
         assert [e for e in found.events if isinstance(e, arena.Fired)]
 
     def test_one_shot_emits_one_fired_event_however_many_pellets(self):
         found = match()
         combat.fire(world(), found, 'player',
                     weapons.default_table().by_key('shotgun'),
-                    origin=(0, 0, 0), direction=(1, 0, 0))
+                    origin=CHEST, direction=(1, 0, 0))
         assert len([e for e in found.events if isinstance(e, arena.Fired)]) == 1
 
     def test_a_wall_impact_emits_an_impact_event(self):
         w = world()
         body = wall(w, x=5.0)
         found = match()
-        combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
+        combat.fire(w, found, 'player', rifle(), origin=CHEST,
                     direction=(1, 0, 0),
                     surfaces=_styled(w, body, SurfaceStyle(name='metal')))
         met = [e for e in found.events if isinstance(e, arena.Impact)]
@@ -255,7 +261,7 @@ class TestWhatAShotSays:
     def test_a_hit_on_a_person_emits_an_impact_naming_them(self):
         found = match()
         combat.fire(world(), found, 'player', rifle(),
-                    origin=(0, 0, 0), direction=(1, 0, 0))
+                    origin=CHEST, direction=(1, 0, 0))
         met = [e for e in found.events if isinstance(e, arena.Impact)][0]
         assert met.on_somebody and met.target == 'bot0'
 
@@ -265,7 +271,7 @@ class TestWhatAShotSays:
         wall(w, x=5.0)
         gun = weapons.default_table().by_key('shotgun')
         found = match()
-        combat.fire(w, found, 'player', gun, origin=(0, 0, 0),
+        combat.fire(w, found, 'player', gun, origin=CHEST,
                     direction=(1, 0, 0), spread=1.0, seed=3)
         assert len([e for e in found.events
                     if isinstance(e, arena.Impact)]) == gun.pellets
@@ -273,7 +279,7 @@ class TestWhatAShotSays:
     def test_a_shot_that_meets_nothing_emits_no_impact(self):
         found = match()
         combat.fire(world(), found, 'player', rifle(),
-                    origin=(0, 0, 0), direction=(0, 1, 0))
+                    origin=CHEST, direction=(0, 1, 0))
         assert not [e for e in found.events if isinstance(e, arena.Impact)]
 
     #: What the shooting rules may reach inside the engine: the session's own
@@ -299,14 +305,14 @@ class TestWhatAShotCosts:
         found = match()
         gun = weapons.Weapon(key='test', damage=30.0, pellets=1)
         combat.fire(world(), found, 'player', gun,
-                    origin=(0, 0, 0), direction=(1, 0, 0))
+                    origin=CHEST, direction=(1, 0, 0))
         assert found.combatant('bot0').health == \
             arena.STARTING_HEALTH - int(gun.damage)
 
     def test_a_hit_emits_a_damage_event(self):
         found = match()
         combat.fire(world(), found, 'player', rifle(),
-                    origin=(0, 0, 0), direction=(1, 0, 0))
+                    origin=CHEST, direction=(1, 0, 0))
         assert [event for event in found.events
                 if isinstance(event, arena.Damaged)]
 
@@ -314,14 +320,14 @@ class TestWhatAShotCosts:
         found = match()
         for _ in range(20):
             combat.fire(world(), found, 'player', rifle(),
-                        origin=(0, 0, 0), direction=(1, 0, 0))
+                        origin=CHEST, direction=(1, 0, 0))
         assert not found.combatant('bot0').alive
 
     def test_a_kill_scores(self):
         found = match()
         for _ in range(20):
             combat.fire(world(), found, 'player', rifle(),
-                        origin=(0, 0, 0), direction=(1, 0, 0))
+                        origin=CHEST, direction=(1, 0, 0))
         assert found.score('player') == 1
 
 
@@ -341,7 +347,7 @@ class TestWhatDistanceCostsAShot:
         found.add('bot0', position=(float(metres), 0.0, 0.0), bot=True,
                   name='Bot')
         combat.fire(world(), found, 'player', gun,
-                    origin=(0, 0, 0), direction=(1, 0, 0))
+                    origin=CHEST, direction=(1, 0, 0))
         return arena.STARTING_HEALTH - found.combatant('bot0').health
 
     def test_inside_the_full_range_it_costs_everything(self):
@@ -363,7 +369,7 @@ class TestWhatDistanceCostsAShot:
         found.add('bot0', position=(30.0, 0.0, 0.0), bot=True, name='Bot')
         hits = combat.fire(world(), found, 'player',
                            weapons.default_table().by_key('shotgun'),
-                           origin=(0, 0, 0), direction=(1, 0, 0))
+                           origin=CHEST, direction=(1, 0, 0))
         assert [hit for hit in hits if hit.target == 'bot0']
 
     def test_a_weapon_that_does_not_fade_costs_the_same_anywhere(self):
@@ -381,7 +387,7 @@ class TestWhoIsUnderTheCrosshair:
     """
 
     def looking(self, w, found, direction=(1, 0, 0)):
-        return combat.who_is_at(w, found, 'player', (0, 0, 0), direction)
+        return combat.who_is_at(w, found, 'player', CHEST, direction)
 
     def test_somebody_in_the_open_is_named(self):
         assert self.looking(world(), match()) == 'bot0'
@@ -521,7 +527,7 @@ class TestAWeaponThatFiresSeveralPellets:
         gun = self.shotgun()
         assert gun.pellets > 1
         hits = combat.fire(world(), found, 'player', gun,
-                           origin=(0, 0, 0), direction=(1, 0, 0), spread=0.0)
+                           origin=CHEST, direction=(1, 0, 0), spread=0.0)
         assert len(hits) == gun.pellets
 
     def test_each_pellet_does_its_own_damage(self):
@@ -529,7 +535,7 @@ class TestAWeaponThatFiresSeveralPellets:
         found = match()
         gun = self.shotgun()
         hits = combat.fire(world(), found, 'player', gun,
-                           origin=(0, 0, 0), direction=(1, 0, 0), spread=0.0)
+                           origin=CHEST, direction=(1, 0, 0), spread=0.0)
         assert hits[0].damage > 0
         assert arena.STARTING_HEALTH - found.combatant('bot0').health == \
             gun.pellets * hits[0].damage
@@ -538,7 +544,7 @@ class TestAWeaponThatFiresSeveralPellets:
         """Otherwise every pellet lands in the same place and the cone is a lie."""
         found = match()
         gun = self.shotgun()
-        spread = combat.fire(world(), found, 'player', gun, origin=(0, 0, 0),
+        spread = combat.fire(world(), found, 'player', gun, origin=CHEST,
                              direction=(1, 0, 0), spread=0.2, seed=1)
         points = {tuple(np.round(hit.point, 4)) for hit in spread}
         assert len(points) > 1
@@ -546,20 +552,20 @@ class TestAWeaponThatFiresSeveralPellets:
     def test_the_scatter_is_reproducible_from_its_seed(self):
         """§11: the same inputs give the same result on one machine."""
         first = combat.fire(world(), match(), 'player', self.shotgun(),
-                            origin=(0, 0, 0), direction=(1, 0, 0),
+                            origin=CHEST, direction=(1, 0, 0),
                             spread=0.2, seed=7)
         second = combat.fire(world(), match(), 'player', self.shotgun(),
-                             origin=(0, 0, 0), direction=(1, 0, 0),
+                             origin=CHEST, direction=(1, 0, 0),
                              spread=0.2, seed=7)
         assert [np.round(hit.point, 6).tolist() for hit in first] == \
             [np.round(hit.point, 6).tolist() for hit in second]
 
     def test_a_different_seed_scatters_differently(self):
         first = combat.fire(world(), match(), 'player', self.shotgun(),
-                            origin=(0, 0, 0), direction=(1, 0, 0),
+                            origin=CHEST, direction=(1, 0, 0),
                             spread=0.2, seed=1)
         second = combat.fire(world(), match(), 'player', self.shotgun(),
-                             origin=(0, 0, 0), direction=(1, 0, 0),
+                             origin=CHEST, direction=(1, 0, 0),
                              spread=0.2, seed=2)
         assert [hit.point.tolist() for hit in first] != \
             [hit.point.tolist() for hit in second]
@@ -578,15 +584,15 @@ class TestPuttingPeopleInTheWorldAndTakingThemOut:
         w = world()
         found = match()
         for _ in range(50):
-            combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
+            combat.fire(w, found, 'player', rifle(), origin=CHEST,
                         direction=(0, 1, 0))
-        assert physicstesting.inspect(w).body_count <= 2          # the one bot, and room to spare
+        assert body_count(w) <= 2          # the one bot, and room to spare
 
     def test_only_the_people_in_the_match_are_left_in_the_world(self):
         """A trace must never meet a body that is not somebody."""
         w = world()
         found = match()
-        combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
+        combat.fire(w, found, 'player', rifle(), origin=CHEST,
                     direction=(1, 0, 0))
         assert len(hitboxes.Hitboxes.of(w).everybody()) == 1
 
@@ -599,23 +605,23 @@ class TestPuttingPeopleInTheWorldAndTakingThemOut:
         w = world()
         found = match()
         gun = weapons.Weapon(key='test', damage=10.0, pellets=1)
-        combat.fire(w, found, 'player', gun, origin=(0, 0, 0),
+        combat.fire(w, found, 'player', gun, origin=CHEST,
                     direction=(1, 0, 0))
         found.combatant('bot0').position = np.array([0.0, 0.0, 10.0])
-        hits = combat.fire(w, found, 'player', gun, origin=(0, 0, 0),
+        hits = combat.fire(w, found, 'player', gun, origin=CHEST,
                            direction=(0, 0, 1))
         assert [hit.target for hit in hits] == ['bot0']
 
     def test_a_shot_with_more_people_in_it_still_stages_them_all(self):
         w = world()
         found = match(bots=1)
-        combat.fire(w, found, 'player', rifle(), origin=(0, 0, 0),
+        combat.fire(w, found, 'player', rifle(), origin=CHEST,
                     direction=(0, 1, 0))
         crowded = match(bots=4)
         for index in range(4):
             crowded.combatant('bot%d' % index).position = np.array(
                 [0.0, 0.0, 5.0 + index * 5])
-        hits = combat.fire(w, crowded, 'player', rifle(), origin=(0, 0, 0),
+        hits = combat.fire(w, crowded, 'player', rifle(), origin=CHEST,
                            direction=(0, 0, 1))
         assert [hit.target for hit in hits] == ['bot0']
 
@@ -626,7 +632,7 @@ class TestWhereACombatantIs:
     def test_a_shot_at_chest_height_hits(self):
         found = match()
         hits = combat.fire(world(), found, 'player', rifle(),
-                           origin=(0, 1.0, 0), direction=(1, 0, 0))
+                           origin=CHEST, direction=(1, 0, 0))
         assert [hit.target for hit in hits] == ['bot0']
 
     def test_a_shot_over_their_head_misses(self):

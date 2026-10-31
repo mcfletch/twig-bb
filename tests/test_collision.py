@@ -13,6 +13,7 @@ from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.physics.service import Physics
 from OpenGLContext.physics.types import Hit
 from OpenGLContext.testing import physics as physicstesting
+from physicsupport import body_count
 
 from twig_bb import collision
 from twig_bb.surfaces import SurfaceStyle
@@ -42,8 +43,8 @@ class TestBuildingItFromAMap:
     def test_a_map_with_solid_geometry_becomes_a_world(self):
         built = collision.from_geometry(_two_walls())
         assert isinstance(built.physics, Physics)
-        assert physicstesting.slot_of(built.physics, built.body) == 0
-        assert physicstesting.inspect(built.physics).body_count == 1
+        assert physicstesting.holds(built.physics, built.body)
+        assert body_count(built.physics) == 1
 
     def test_a_map_is_added_to_the_physics_it_is_given(self):
         physics = collision.standalone()

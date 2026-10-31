@@ -7,12 +7,18 @@ from OpenGLContext.physics.proxy import Proxy
 
 from twig_bb import collision
 
-__all__ = ['quad', 'slab', 'world']
+__all__ = ['body_count', 'quad', 'slab', 'world']
 
 
 def world():
     """A physics service with no context, stepped by nobody."""
     return collision.standalone()
+
+
+def body_count(w):
+    """How many bodies ``w`` holds, after one frame has published them."""
+    w.frame(1.0 / w.definition.tickHz)
+    return w.counts.bodies
 
 
 def quad(w, points, indices):

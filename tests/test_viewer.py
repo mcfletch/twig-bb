@@ -21,6 +21,7 @@ from OpenGLContext.physics.proxy import Proxy
 from OpenGLContext.testing import physics as physicstesting
 from OpenGLContext.ui.metrics import FontMetrics
 from OpenGLContext.ui.widgets import Label
+from physicsupport import body_count
 from viewersupport import (
     BindingRecorder,
     HeadlessContext,
@@ -176,8 +177,8 @@ def test_the_avatar_is_the_size_the_spec_gives_a_player():
 def test_the_collision_world_holds_the_map_as_one_static_mesh(tmp_path):
     loaded = maploader.load(synthetic_map(tmp_path))
     built = collision.from_map(loaded)
-    assert physicstesting.slot_of(built.physics, built.body) == 0
-    assert physicstesting.inspect(built.physics).body_count == 1
+    assert physicstesting.holds(built.physics, built.body)
+    assert body_count(built.physics) == 1
     assert built.body.kind == 'static'           # not kinematic; a static body
 
 
