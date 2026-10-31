@@ -1876,8 +1876,9 @@ Recorded as decisions rather than oversights:
   route around one. [§3b T2](PROJECT-PLAN.md) says where it stops.
 - **Stepping up lurches the view forward.** Measured at 45.8 cm in the frame
   that mounts an 18-unit step, where 12.7 cm was due. Known, measured and
-  recorded as [§3b B1](PROJECT-PLAN.md); the measurement is
-  `omi_physics/tests/test_character_step_pace.py`, marked `xfail`.
+  recorded as [§3b B1](PROJECT-PLAN.md). That figure was measured on
+  omi_physics' controller; the walker is the engine's Jolt character, whose
+  figure is not yet measured.
 - **Visibility culling.** Neither family's visibility lump is decompressed; the
   whole map is drawn and the frustum does the culling.
 - **Multi-style lightmaps.** Only the always-on style-0 block is read, which

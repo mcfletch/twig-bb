@@ -26,7 +26,7 @@ catalogue is credited without anyone having to remember. Run
 | OpenGLContext | BSD-3-Clause | <https://github.com/mcfletch/openglcontext> | required |
 | PyOpenGL | BSD-3-Clause | <https://github.com/mcfletch/pyopengl> | required |
 | pyvrml97 | BSD-3-Clause | <https://github.com/mcfletch/pyvrml97> | required |
-| omi_physics | BSD-3-Clause | <https://github.com/mcfletch/omi_physics> | required |
+| pyjoltphysics | MIT AND BSD-3-Clause | <https://github.com/mcfletch/pyjoltphysics> | required |
 | omi_audio | MIT | <https://github.com/mcfletch/omi_audio> | required |
 | numpy | BSD-3-Clause | <https://numpy.org/> | required |
 | pillow | MIT-CMU | <https://python-pillow.org/> | required |
