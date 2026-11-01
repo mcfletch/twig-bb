@@ -1,26 +1,24 @@
 """Things that fly: rockets and grenades, stepped together as one batch.
 
-**A batch, not bodies.**  A projectile is a position, a velocity, an owner and
-a fuse, and hundreds of them are those things in numpy arrays stepped in one
-pass.  Making each one a rigid body would put a solver on something that never
-needs one, and would make a hundred rockets a hundred of everything.
+A projectile is a position, a velocity, an owner and a fuse, and hundreds of
+them are those things in numpy arrays stepped in one pass.  Making each one a
+rigid body would put a solver on something that never needs one, and would
+make a hundred rockets a hundred of everything.
 
-**Swept, never tunnelling.**  Each tick a projectile casts from where it *was*
-to where it wants to be, through the physics service's ray cast.  A rocket
-integrated position-by-position is a rocket that is on one side of a wall at
-900 units a second and on the other side a frame later, having touched nothing
-in between; the cast is what makes the wall real.
+Each tick a projectile casts from where it was to where its velocity carries
+it, through the physics service's ray cast, so it never tunnels.  A rocket
+integrated position-by-position at 900 units a second is on one side of a
+wall in one frame and on the other side the next, having touched nothing in
+between; the cast is what stops it at the wall.
 
-**A rocket and a grenade differ in three declared numbers, not in code**:
-whether gravity applies, what contact does — detonate, or bounce with a
-restitution — and the fuse.  Two weapons that needed two code paths would be a
-sign the table was not carrying the design, so there is one flight routine and
-:func:`default_table` is where a rocket becomes a rocket.
+A rocket and a grenade differ in three declared numbers, not in code: whether
+gravity applies, what contact does (detonate, or bounce with a restitution)
+and the fuse.  There is one flight routine, and :func:`default_table` is where
+a rocket becomes a rocket.
 
-**The owner matters for the first few metres and not after.**  A projectile
-leaves from inside the person who fired it, so it ignores them until it has
-cleared :data:`ARMING_DISTANCE` — and then stops ignoring them, because a
-grenade bounced back off a wall coming home is the game working.
+A projectile leaves from inside the person who fired it, so it ignores them
+until it has cleared :data:`ARMING_DISTANCE`, and after that it can hit them:
+a grenade bounced back off a wall can kill its owner.
 
 Splash damage, knockback and rocket jumps are :mod:`twig_bb.blast`, which
 answers the :class:`~twig_bb.arena.Detonated` events this emits.

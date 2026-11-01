@@ -238,9 +238,8 @@ def step_bots(physics: Any, match: arenamod.Arena,
     ``walking`` is the :class:`~twig_bb.walkers.Walkers` that gives each of
     them a body.  Each living bot's walker is steered here and moved by the
     physics frame that follows; a dead bot's is stopped, so its body stands
-    where it fell.  Without one a bot has no way to be moved at all and simply
-    stands and fights, which is what a match assembled without a physics world
-    can honestly do.
+    where it fell.  Without one, as in a match assembled without a physics
+    world, a bot is never moved: it stands and fights.
     """
     # Whether two people can see each other is one fact about the pair, and in
     # a tick where several of them look around, each pair would otherwise be

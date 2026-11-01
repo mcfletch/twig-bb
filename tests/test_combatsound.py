@@ -190,7 +190,7 @@ class TestNotHavingSound:
 class TestTheListener:
 
     def test_the_camera_is_the_ear(self, sounds, audio, match):
-        """Placement is meaningless until the audio knows where the head is."""
+        """Sounds are placed relative to the listener, which is the camera's platform."""
         platform = object()
         match.fired('bot1', 'rifle', origin=(0, 0, 0), direction=(1, 0, 0))
         sounds.show(match.drain(), platform=platform)

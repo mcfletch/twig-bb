@@ -889,12 +889,9 @@ def test_walking_and_jumping_happen_in_the_same_frame(tmp_path):
 def test_the_physics_is_found_through_the_character(tmp_path):
     """The one query the bots, the shooting and the overlay all go through.
 
-    A view platform does not hold the physics, its *character* does, so
-    asking the platform for one silently answered None.  Nothing raised: the
-    bots simply never thought, no shot was ever traced, and the developer
-    overlay quietly dropped its Physics section.  A wrong answer that
-    everything downstream treats as "not ready yet" is the kind that hides for
-    a long time, which is why this is tested rather than eyeballed.
+    A view platform does not hold the physics; its character does.  A None
+    here reads downstream as "not ready yet": the bots do not think, no shot
+    is traced, and the developer overlay leaves out its Physics section.
     """
     nav = walking_platform(tmp_path)
     context = HeadlessContext(nav)
