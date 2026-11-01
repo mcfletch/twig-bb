@@ -876,10 +876,14 @@ from the floor it stands on reads as pasted onto the room.
 ## How it is put together
 
 Physics and sound are the context's services, `context.physics` and
-`context.audio`. Nothing in the game is dynamic, so the physics is declared
-`inline` with no scenery colliders (`collision.definition()`): no worker thread
-starts, and its world steps in the frame hook at 60 steps a second
-(`collision.STEP_HZ`). The map is one static trimesh body. The player and each
+`context.audio`. The only dynamic bodies are the corpses' ragdolls, so the
+physics is declared `inline` with no scenery colliders
+(`collision.definition()`): no worker thread starts, and its world steps in the
+frame hook at 60 steps a second (`collision.STEP_HZ`). Six corpses falling at
+once cost about 3 ms a frame in the first quarter second, 0.9 ms to the end of
+the first second and 0.6 ms until they settle, 2 to 5 s after the fall; a
+settled corpse costs nothing, since its bones sleep and its figure is not
+redrawn until one wakes. The map is one static trimesh body. The player and each
 bot are `Character`s that the physics frame steps after `OnIdle`, once for each
 of the world's fixed steps, so a walk or a jump traces the same path at any
 frame rate. `OnIdle` reads the input, sets the player's move, fires the push
@@ -1874,11 +1878,6 @@ Recorded as decisions rather than oversights:
   They no longer *stick* on geometry, because they walk in the player's own
   capsule and slide along a wall met at an angle; what they still cannot do is
   route around one. [§3b T2](PROJECT-PLAN.md) says where it stops.
-- **Stepping up lurches the view forward.** Measured at 45.8 cm in the frame
-  that mounts an 18-unit step, where 12.7 cm was due. Known, measured and
-  recorded as [§3b B1](PROJECT-PLAN.md). That figure was measured on
-  omi_physics' controller; the walker is the engine's Jolt character, whose
-  figure is not yet measured.
 - **Visibility culling.** Neither family's visibility lump is decompressed; the
   whole map is drawn and the frustum does the culling.
 - **Multi-style lightmaps.** Only the always-on style-0 block is read, which

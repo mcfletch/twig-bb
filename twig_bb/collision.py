@@ -14,10 +14,10 @@ built together and kept together for exactly that reason: a mesh and an index
 that can be handed around separately are a mesh and an index that will one day
 describe different maps.
 
-Nothing in the game is dynamic, so its physics has no worker thread and no
-scenery colliders: :func:`definition` is the configuration a context declares,
-and :func:`standalone` is the same service without a context, which is what a
-test or a tool steps by hand.
+The only dynamic bodies are the corpses' ragdoll bones, so the physics has no
+worker thread and no scenery colliders: :func:`definition` is the
+configuration a context declares, and :func:`standalone` is the same service
+without a context, which is what a test or a tool steps by hand.
 """
 
 from __future__ import annotations
@@ -58,9 +58,10 @@ def definition() -> PhysicsDefinition:
 
     Inline, so the world is stepped in the frame hook with no thread to order
     against; ``colliders='none'`` because the map is added by
-    :func:`from_geometry` and nothing else in the scene is solid.  Nothing is
-    dynamic, so the world's step carries the characters' stand-ins and the
-    push volumes, at the rate the characters walk at, :data:`STEP_HZ`.  A
+    :func:`from_geometry` and nothing else in the scene is solid.  The
+    world's step carries the characters' stand-ins, the push volumes and the
+    corpses' ragdolls (:mod:`twig_bb.corpses`), at the rate the characters
+    walk at, :data:`STEP_HZ`.  A
     frame takes at most :attr:`FrameClock.MAX_STEP` seconds of steps, the
     longest step the rules' clock gives, so the characters and the rules lose
     the same time to a slow frame.
