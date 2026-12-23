@@ -12,6 +12,10 @@ import pytest
 
 from twig_bb import download
 
+# A window nothing shows is not presented at the display's rate, and the effects under test live for a
+# fraction of a second: the frames a test draws must not wait for the refresh.
+os.environ.setdefault('OPENGLCONTEXT_NO_VSYNC', '1')
+
 WORKSPACE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 QUAKE3_MAP = os.path.join(WORKSPACE, 'tmp', 'q3', 'ztn', 'maps', 'ztn3dm1.bsp')
 
