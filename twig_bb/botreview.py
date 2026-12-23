@@ -382,7 +382,7 @@ class ReviewContext:
         # capture would be one tick behind what it is labelled.
         self.context.OnDraw(force=1)
         self.context.OnDraw(force=1)
-        return read_back_buffer(0)[0]
+        return read_back_buffer(0, self.context)[0]
 
     def run(self) -> list[str]:
         """Draw every take and write the sheets; returns what it wrote."""

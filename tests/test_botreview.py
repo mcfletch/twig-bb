@@ -147,8 +147,10 @@ class FakeContext:
 
 
 def test_a_frame_is_drawn_twice_before_it_is_read(botreview, monkeypatch, tmp_path):
-    monkeypatch.setattr(botreview, 'read_back_buffer', lambda alpha: ('pixels', None))
+    read: list[object] = []
+    monkeypatch.setattr(botreview, 'read_back_buffer', lambda alpha, context: read.append(context) or ('pixels', None))
     drawing = botreview.ReviewContext(botreview.Review(str(tmp_path)))
     drawing.context = FakeContext()
     assert drawing.frame() == 'pixels'
+    assert read == [drawing.context]
     assert drawing.context.asked == ['pump', 'draw 1', 'draw 1']
